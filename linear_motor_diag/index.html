@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>리니어 모터 권선 진단</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 검사 성적서처럼 건조하고 정확하게. 결론 먼저, 근거는 펼쳐서.
+   IDEA: 출하 검사 지그 옆에 붙어 있는 권선 검사표 + 코일 배치도.
+   PICTURE: 상(U/V/W) × 병렬 브랜치 × 직렬 코일 격자 — 고장 코일이 색으로 찍힌다.
+   COLOUR and TYPE: 흰 바탕, 먹색, 콘크리트 회색 면, 안전 노랑 1곳. Hanken Grotesk + Noto Sans KR.
+   LAYOUT: 상단 결론 띠 → 입력(구성/측정) → 상별 카드. 600px 이하 1열. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#141414,#ececea);--mut:light-dark(#5c5c58,#a8a8a2);
+--pl:light-dark(#efefec,#262624);--pl2:light-dark(#d8d8d4,#3a3a37);--ln:light-dark(#c9c9c4,#45453f);
+--yel:#ffe600;--red:light-dark(#d42a20,#ff6b5e);--blu:light-dark(#2357c8,#7aa4ff);--amb:light-dark(#b86e00,#ffb547);
+--okc:light-dark(#e4e4df,#33332f);--onr:light-dark(#fff,#141414)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk","Noto Sans KR",system-ui,sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.08;margin:0 0 6px;font-weight:700;text-wrap:balance}
+h2{font-size:21px;margin:0 0 12px;font-weight:700}
+h3{font-size:17px;margin:0 0 8px}
+.sub{color:var(--mut);margin:0;max-width:70ch}
+header.band{border-bottom:1px solid var(--ln)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-top:18px}
+.tabs button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:2px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.box{background:var(--pl);padding:16px;border-radius:2px}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 120px 52px;gap:6px 8px;align-items:center;margin-bottom:6px}
+.f label{font-size:14px}.f .u{font-size:13px;color:var(--mut);white-space:nowrap}
+input,select{font:16px/1.2 "Hanken Grotesk",sans-serif;width:100%;min-height:40px;padding:6px 8px;border:1px solid var(--ln);background:var(--bg);color:var(--ink);border-radius:2px;text-align:right}
+select{text-align:left}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--yel);outline-offset:1px}
+.hint{font-size:13px;color:var(--mut);margin:4px 0 0}
+.btn{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border:0;background:var(--ink);color:var(--bg);cursor:pointer;border-radius:2px}
+.btn.y{background:var(--yel);color:#141414}.btn.g{background:var(--pl2);color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+/* 코일 격자 */
+.cg{display:grid;gap:4px;margin:6px 0}
+.cg .rl{font-size:13px;color:var(--mut);align-self:center;white-space:nowrap}
+.cell{min-height:52px;border-radius:2px;padding:4px 6px;font-size:12px;line-height:1.25;display:flex;flex-direction:column;justify-content:space-between;background:var(--okc);border:1px solid transparent}
+.cell b{font-size:14px;font-variant-numeric:tabular-nums}
+.cell.st-short{background:var(--red);color:var(--onr)}.cell.st-open{background:#141414;color:#fff;background-image:repeating-linear-gradient(45deg,transparent 0 6px,#ffffff22 6px 8px)}
+.cell.st-rev{background:var(--blu);color:#fff}.cell.st-part{background:var(--amb);color:#fff}.cell.st-high{background:var(--yel);color:#141414}
+.cell.st-na{background:transparent;border:1px dashed var(--ln);color:var(--mut)}
+.gin{width:100%;min-height:40px;font-size:15px}
+button.cell{font:inherit;font-size:12px;cursor:pointer;text-align:left;color:inherit;min-height:52px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:13px;margin:6px 0}
+.legend i.st-short{background:var(--red)}.legend i.st-open{background:#141414}.legend i.st-rev{background:var(--blu)}.legend i.st-part{background:var(--amb)}
+.legend span{display:inline-flex;align-items:center;gap:5px}.legend i{width:14px;height:14px;display:inline-block;border-radius:2px}
+/* 결과 */
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px;margin-bottom:16px}
+.chip{padding:12px 14px;border-radius:2px;background:var(--pl)}
+.chip .h{font-weight:700;font-size:18px}.chip p{margin:4px 0 0;font-size:14px}
+.chip.bad{background:var(--red);color:var(--onr)}.chip.warn{background:var(--yel);color:#141414}
+.card{border-top:3px solid var(--ink);padding-top:12px;margin-top:22px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:2px;margin-left:6px;vertical-align:middle}
+.tag.ok{background:var(--pl2)}.tag.bad{background:var(--red);color:var(--onr)}.tag.warn{background:var(--yel);color:#141414}
+ul.fd{margin:6px 0;padding-left:20px}ul.fd li{margin:3px 0}
+.fd .bad{color:var(--red);font-weight:700}.fd .warn{color:var(--amb);font-weight:700}
+details{background:var(--pl);padding:10px 14px;margin:10px 0;border-radius:2px}
+summary{cursor:pointer;font-weight:700;min-height:28px}
+.note{font-size:13px;color:var(--mut)}
+.sample{font-size:13px;background:var(--yel);color:#141414;display:inline-block;padding:2px 8px;margin-top:8px}
+[hidden]{display:none!important}
+@media(max-width:600px){.f{grid-template-columns:minmax(0,1fr) 104px 44px}table{font-size:13px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>리니어 모터 U·V·W 권선 단락/단선 진단</h1>
+<p class="sub">코일 1개 R·L, 직렬·병렬 수, 결선을 넣고 선간 R·L과 DC 가우스 측정값을 넣으면 어느 상·어느 브랜치·어느 코일이 단락·단선·역결선인지 추정합니다. 고장 시뮬레이터로 고장 코일을 직접 찍어 측정값이 어떻게 변하는지 확인할 수 있습니다.</p>
+<div class="tabs" role="tablist">
+<button role="tab" id="tab-diag" aria-selected="true" data-v="diag">진단</button>
+<button role="tab" id="tab-sim" aria-selected="false" data-v="sim">고장 시뮬레이터</button>
+<button role="tab" id="tab-th" aria-selected="false" data-v="th">원리·측정법</button>
+</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>1. 모터 구성 (공통)</h2>
+<div class="grid">
+<div class="box">
+<div class="f"><label for="conn">결선 방식</label><select id="conn"><option value="Y">Y (스타)</option><option value="D">Δ (델타)</option></select><span></span></div>
+<div class="f"><label for="ns">브랜치당 직렬 코일 수 N<sub>s</sub></label><input id="ns" type="number" min="1" max="24" step="1" value="4"><span class="u">개</span></div>
+<div class="f"><label for="np">상당 병렬 브랜치 수 N<sub>p</sub></label><input id="np" type="number" min="1" max="8" step="1" value="2"><span class="u">개</span></div>
+<p class="hint">상당 코일 수 = N<sub>s</sub> × N<sub>p</sub>. 예) 코일 8개를 4직렬 2병렬 → N<sub>s</sub>=4, N<sub>p</sub>=2</p>
+</div>
+<div class="box">
+<div class="f"><label for="rc">코일 1개 저항 R<sub>c</sub></label><input id="rc" type="number" step="any" value="1.20"><span class="u">Ω</span></div>
+<div class="f"><label for="lc">코일 1개 인덕턴스 L<sub>c</sub></label><input id="lc" type="number" step="any" value="2.50"><span class="u">mH</span></div>
+<div class="f"><label for="tref">R<sub>c</sub> 기준 온도</label><input id="tref" type="number" step="any" value="20"><span class="u">°C</span></div>
+<div class="f"><label for="tmeas">측정 시 권선 온도</label><input id="tmeas" type="number" step="any" value="25"><span class="u">°C</span></div>
+<div class="f"><label for="rlead">리드/케이블 저항 (선 1가닥)</label><input id="rlead" type="number" step="any" value="0.01"><span class="u">Ω</span></div>
+</div>
+<div class="box">
+<div class="f"><label for="tolr">R 허용 편차</label><input id="tolr" type="number" step="any" value="3"><span class="u">%</span></div>
+<div class="f"><label for="toll">L 허용 편차</label><input id="toll" type="number" step="any" value="5"><span class="u">%</span></div>
+<div class="f"><label for="tolb">가우스 허용 편차</label><input id="tolb" type="number" step="any" value="15"><span class="u">%</span></div>
+<div class="f"><label for="bref">정상품 코일 가우스 B<sub>ref</sub></label><input id="bref" type="number" step="any" value="40"><span class="u">G</span></div>
+<div class="f"><label for="iref">그때의 상 전류 I<sub>ref</sub></label><input id="iref" type="number" step="any" value="2"><span class="u">A</span></div>
+<p class="hint" id="sens"></p>
+</div>
+</div>
+<p class="hint" id="expect"></p>
+</div></section>
+
+<!-- 진단 -->
+<section class="band" id="v-diag"><div class="wrap">
+<h2>2. 측정값 입력</h2>
+<div class="grid">
+<div class="box">
+<h3>선간 저항 R (4선식 권장)</h3>
+<div class="f"><label for="r0">R<sub>U–V</sub></label><input id="r0" inputmode="decimal"><span class="u">Ω</span></div>
+<div class="f"><label for="r1">R<sub>V–W</sub></label><input id="r1" inputmode="decimal"><span class="u">Ω</span></div>
+<div class="f"><label for="r2">R<sub>W–U</sub></label><input id="r2" inputmode="decimal"><span class="u">Ω</span></div>
+<p class="hint">개방은 <b>OL</b> 입력. 값은 리드 저항 포함 그대로 입력(자동 차감).</p>
+</div>
+<div class="box">
+<h3>선간 인덕턴스 L (선택, LCR 1 kHz)</h3>
+<div class="f"><label for="l0">L<sub>U–V</sub></label><input id="l0" inputmode="decimal"><span class="u">mH</span></div>
+<div class="f"><label for="l1">L<sub>V–W</sub></label><input id="l1" inputmode="decimal"><span class="u">mH</span></div>
+<div class="f"><label for="l2">L<sub>W–U</sub></label><input id="l2" inputmode="decimal"><span class="u">mH</span></div>
+<p class="hint">L은 R로 안 보이는 <b>턴(층간) 단락</b>을 잡는 용도입니다.</p>
+</div>
+<div class="box">
+<h3>절연 (선택)</h3>
+<div class="f"><label for="ir">절연저항 권선–프레임</label><input id="ir" inputmode="decimal"><span class="u">MΩ</span></div>
+<div class="f"><label for="irmin">절연저항 합격 기준</label><input id="irmin" type="number" step="any" value="100"><span class="u">MΩ</span></div>
+<div class="f"><label for="cm">정전용량 권선–프레임</label><input id="cm" inputmode="decimal"><span class="u">nF</span></div>
+<div class="f"><label for="cref">정상품 정전용량</label><input id="cref" inputmode="decimal"><span class="u">nF</span></div>
+<p class="hint">C는 지락·절연 상태 참고용입니다. 코일 단락/단선 위치는 C로 찾을 수 없습니다.</p>
+</div>
+</div>
+
+<h3 style="margin-top:18px">DC 정전류 주입 시 코일별 가우스 (선택, 위치 특정용)</h3>
+<p class="hint" id="injhint"></p>
+<div id="gin"></div>
+<div class="row" style="margin-top:12px">
+<button class="btn y" id="run">진단 실행</button>
+<button class="btn g" id="clr">측정값 비우기</button>
+<span class="note" id="samp"></span>
+</div>
+
+<h2 style="margin-top:28px">3. 진단 결과</h2>
+<div id="out"><p class="note">측정값을 넣고 진단 실행을 누르십시오.</p></div>
+</div></section>
+
+<!-- 시뮬레이터 -->
+<section class="band" id="v-sim" hidden><div class="wrap">
+<h2>2. 고장 주입 → 예상 측정값</h2>
+<p class="sub">코일을 누를 때마다 정상 → 단락 → 단선 → 역결선 → 턴단락 순으로 바뀝니다. 결과 측정값을 진단 탭으로 보내 자동 진단이 맞히는지 확인하십시오.</p>
+<div class="legend"><span><i style="background:var(--okc)"></i>정상</span><span><i class="st-short"></i>단락(코일 양단)</span><span><i class="st-open"></i>단선</span><span><i class="st-rev"></i>역결선</span><span><i class="st-part"></i>턴단락(일부)</span></div>
+<div id="sgrid"></div>
+<div class="grid" style="margin-top:12px">
+<div class="box">
+<div class="f"><label for="sf">턴단락 비율 (코일 내 단락 턴)</label><input id="sf" type="number" step="any" value="30"><span class="u">%</span></div>
+<div class="f"><label for="ssh">단자 간(상간) 단락</label><select id="ssh"><option value="-1">없음</option><option value="0">U–V</option><option value="1">V–W</option><option value="2">W–U</option></select><span></span></div>
+<div class="f"><label for="srs">상간 단락 저항</label><input id="srs" type="number" step="any" value="0.05"><span class="u">Ω</span></div>
+</div>
+<div class="box">
+<div class="f"><label for="si">가우스 시험 주입 전류</label><input id="si" type="number" step="any" value="2"><span class="u">A</span></div>
+<div class="f"><label for="sn">측정 잡음 (±)</label><input id="sn" type="number" step="any" value="0.5"><span class="u">%</span></div>
+<div class="row"><button class="btn g" id="sreset">고장 모두 지우기</button><button class="btn y" id="ssend">진단 탭으로 보내기</button></div>
+</div>
+</div>
+<div id="sout" class="scroll" style="margin-top:12px"></div>
+</div></section>
+
+<!-- 원리 -->
+<section class="band" id="v-th" hidden><div class="wrap">
+<h2>원리와 측정 방법</h2>
+<details open><summary>1. 왜 선간 저항 3개로 상 저항을 알 수 있나</summary>
+<p>Y결선은 R<sub>UV</sub>=R<sub>U</sub>+R<sub>V</sub> 이므로 R<sub>U</sub>=(R<sub>UV</sub>+R<sub>WU</sub>−R<sub>VW</sub>)/2 로 각 상을 분리합니다. Δ결선은 같은 식으로 등가 Y값을 구한 뒤 Y→Δ 변환(R<sub>ab</sub>=ΣR<sub>i</sub>R<sub>j</sub>/R<sub>c</sub>)으로 권선 저항을 구합니다. 세 단자만 나와 있는 어떤 3단자 회로도 이 변환은 정확합니다.</p></details>
+<details><summary>2. 코일 단락·단선이 상 저항을 바꾸는 방식</summary>
+<p>정상 상 저항 R<sub>0</sub> = N<sub>s</sub>·R<sub>c</sub>/N<sub>p</sub>. 브랜치 하나에 코일 k개 단락 → 그 브랜치 (N<sub>s</sub>−k)R<sub>c</sub>. 브랜치 단선 → 그 브랜치 제외. 프로그램은 가능한 조합을 전부 계산해 측정값과 가장 가까운 것을 찾습니다.</p>
+<p><b>함정:</b> 병렬 브랜치가 있으면 단선이 저항을 "조금만" 올립니다(2병렬 중 1개 단선 = +100%, 4병렬 중 1개 = +33%). 저항만 보고 "약간 높다, 온도 탓"이라고 넘기면 안 됩니다. 또 저항만으로는 <b>어느 브랜치·어느 코일</b>인지 절대 알 수 없습니다. 같은 저항값을 만드는 조합이 여러 개이기 때문입니다.</p></details>
+<details><summary>3. 왜 DC 가우스 측정으로 코일 위치를 찾을 수 있나</summary>
+<p>코일 중심의 자속밀도 B는 (감은 수 × 코일 전류)에 비례합니다. 병렬 브랜치 전류는 브랜치 저항에 반비례해 나뉩니다.</p>
+<ul><li>코일 양단 단락: 그 코일만 B≈0, 같은 브랜치 나머지 코일은 전류가 늘어 B 증가</li>
+<li>브랜치 단선: 그 브랜치 전체 B≈0, 다른 브랜치 B 증가 (단선 위치는 브랜치 안 어디인지 특정 불가 → 코일 간 결선부 저항 측정 필요)</li>
+<li>역결선: B 부호 반대. <b>R·L 측정으로는 절대 안 잡힙니다.</b> 가우스(또는 역기전력 파형)로만 검출</li>
+<li>턴단락: B가 일부만 감소, L이 R보다 더 크게 감소</li></ul></details>
+<details><summary>4. 측정 시 실수하기 쉬운 것</summary>
+<ul><li><b>2선식 측정 금지</b>: 수 Ω 이하 권선은 테스터 리드·접촉저항(0.05~0.3 Ω)이 몇 %를 차지합니다. 4선식(켈빈) 저항계를 쓰십시오.</li>
+<li><b>온도 보정</b>: 구리 저항온도계수 0.393 %/°C. 10 °C 차이면 3.9 %로 허용 편차를 넘습니다. 통전 직후 측정 금지.</li>
+<li><b>가우스 측정</b>: 영구자석 트랙에서 코일을 분리한 상태, 같은 높이·같은 위치(코일 중심), 같은 프로브 방향. DC 전류는 정전류로, 발열 전에 빠르게.</li>
+<li><b>극성 규칙</b>: 정상 코일이 + 로 읽히도록 프로브 방향을 고정하고, 부호 그대로 입력하십시오.</li>
+<li><b>인접 코일 간섭</b>: 철심 모터는 옆 코일 자속이 섞여 단락 코일도 0이 아닌 값이 나올 수 있습니다. 정상품으로 먼저 기준값을 잡으십시오.</li></ul></details>
+<details><summary>5. 주입 방법 (입력하는 "주입 전류"의 의미)</summary>
+<p><b>Y결선</b>: 시험 상 단자 → 나머지 두 단자를 묶은 쪽으로 정전류 주입. 시험 상 권선에 주입 전류가 그대로 흐릅니다.<br>
+<b>Δ결선</b>: 시험 권선의 양 끝 단자 사이에 주입. 전류가 시험 권선과 나머지 두 권선 경로로 나뉘므로(정상 시 2/3), 프로그램이 측정 저항으로 권선 전류를 계산합니다.</p></details>
+<p class="note">모델 단순화: 코일 간 상호 인덕턴스와 철심 포화는 무시합니다. L은 1 kHz 측정 임피던스를 인덕턴스로 근사합니다. 판정은 "추정"이며 최종 확인은 결선부 분해·코일 단품 측정으로 하십시오.</p>
+</div></section>
+
+<script>
+{
+const ALPHA=0.00393, LN=['U–V','V–W','W–U'], PAIRS=[[0,1],[1,2],[2,0]];
+const $=id=>document.getElementById(id);
+const fmt=(v,d=3)=>v==null||Number.isNaN(v)?'—':v===Infinity?'OL':Math.abs(v)>=1000?v.toFixed(0):v.toFixed(d);
+const pct=x=>x==null||!isFinite(x)?(x===Infinity?'∞':'—'):(x*100).toFixed(1)+'%';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function parseVal(s){if(s==null)return null;s=String(s).trim();if(s==='')return null;if(/^(ol|o\.l\.?|inf|∞|open)$/i.test(s))return Infinity;const v=Number(s.replace(',','.'));return isFinite(v)?v:NaN}
+function phName(conn,i){return conn==='Y'?['U','V','W'][i]:['U(U–V)','V(V–W)','W(W–U)'][i]}
+
+/* ---------- 회로망 해석 (노드 해석) ---------- */
+function solve(A,b){const n=b.length;A=A.map(r=>r.slice());b=b.slice();
+ for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;
+  [A[c],A[p]]=[A[p],A[c]];[b[c],b[p]]=[b[p],b[c]];
+  for(let r=c+1;r<n;r++){const k=A[r][c]/A[c][c];for(let j=c;j<n;j++)A[r][j]-=k*A[c][j];b[r]-=k*b[c]}}
+ const x=Array(n).fill(0);for(let r=n-1;r>=0;r--){let s=b[r];for(let j=r+1;j<n;j++)s-=A[r][j]*x[j];x[r]=s/A[r][r]}return x}
+const cond=R=>R===Infinity?0:(R<1e-6?1e6:1/R);
+// edges:[i,j,R], 노드 a에 +1A 주입, 노드 g 접지 → 전위 배열
+function nodeV(nn,edges,a,g){const id=[];let k=0;for(let i=0;i<nn;i++)if(i!==g)id[i]=k++;
+ const A=Array.from({length:k},()=>Array(k).fill(0)),b=Array(k).fill(0);
+ for(let i=0;i<nn;i++)if(i!==g)A[id[i]][id[i]]+=1e-9;
+ for(const[i,j,R]of edges){const c=cond(R);if(!c)continue;
+  if(i!==g)A[id[i]][id[i]]+=c;if(j!==g)A[id[j]][id[j]]+=c;if(i!==g&&j!==g){A[id[i]][id[j]]-=c;A[id[j]][id[i]]-=c}}
+ b[id[a]]=1;const x=solve(A,b);const V=Array(nn).fill(0);for(let i=0;i<nn;i++)if(i!==g)V[i]=x[id[i]];return V}
+function netEdges(conn,p,ts){const e=conn==='Y'?[[0,3,p[0]],[1,3,p[1]],[2,3,p[2]]]:[[0,1,p[0]],[1,2,p[1]],[2,0,p[2]]];
+ if(ts)e.push([PAIRS[ts.pair][0],PAIRS[ts.pair][1],ts.R]);return e}
+function lineFromPhases(conn,p,ts){const nn=conn==='Y'?4:3,e=netEdges(conn,p,ts);
+ return PAIRS.map(([a,b])=>{const v=nodeV(nn,e,a,b)[a];return v>1e6?Infinity:v})}
+
+/* ---------- 순방향 모델: 코일 상태 → 상 R/L, 브랜치 컨덕턴스 ---------- */
+function phaseModel(cfg,grid,f,RcT){let G=0,invL=0,Lz=false;const br=[];
+ for(const row of grid){if(row.includes('open')){br.push({g:0});continue}
+  let R=0,L=0;for(const s of row){if(s==='short')continue;if(s==='part'){R+=(1-f)*RcT;L+=(1-f)**2*cfg.Lc}else{R+=RcT;L+=cfg.Lc}}
+  const g=cond(R);G+=g;if(L<1e-12)Lz=true;else invL+=1/L;br.push({g})}
+ return{R:G?1/G:Infinity,L:G?(Lz?0:1/invL):Infinity,br,G}}
+
+function readCfg(){const c={conn:$('conn').value,Ns:Math.max(1,Math.min(24,Math.round(+$('ns').value||1))),Np:Math.max(1,Math.min(8,Math.round(+$('np').value||1))),
+ Rc:+$('rc').value,Lc:+$('lc').value,Tref:+$('tref').value,Tmeas:+$('tmeas').value,Rlead:+$('rlead').value||0,
+ tolR:(+$('tolr').value||3)/100,tolL:(+$('toll').value||5)/100,tolB:(+$('tolb').value||15)/100,Bref:+$('bref').value,Iref:+$('iref').value};
+ c.RcT=c.Rc*(1+ALPHA*(c.Tmeas-c.Tref));c.S=c.Iref>0?c.Bref/(c.Iref/c.Np):NaN;c.R0=c.Ns*c.RcT/c.Np;c.L0=c.Ns*c.Lc/c.Np;return c}
+
+/* ---------- 시뮬레이터 ---------- */
+function simulate(cfg,sim){const f=sim.f,nz=()=>1+(sim.rnd?(sim.rnd()*2-1):0)*sim.noise;
+ const pm=[0,1,2].map(p=>phaseModel(cfg,sim.grid[p],f,cfg.RcT));
+ const ts=sim.short>=0?{pair:sim.short,R:sim.rs}:null;
+ const R=lineFromPhases(cfg.conn,pm.map(x=>x.R),ts).map(v=>v===Infinity?v:v*nz()+2*cfg.Rlead);
+ // 1 kHz LCR: 저항성 단락 Rs는 Rs/(2π·1kHz) [H] 상당으로 근사 → mH
+ const tsL=ts?{pair:ts.pair,R:ts.R/(2*Math.PI)}:null;
+ const L=lineFromPhases(cfg.conn,pm.map(x=>x.L),tsL).map(v=>v===Infinity?v:v*nz());
+ const nn=cfg.conn==='Y'?4:3,gauss=[],Iw=[];
+ for(let p=0;p<3;p++){let e=netEdges(cfg.conn,pm.map(x=>x.R),ts),i,V;
+  if(cfg.conn==='Y'){const o=[0,1,2].filter(x=>x!==p);e=e.concat([[o[0],o[1],0]]);V=nodeV(nn,e,p,o[0]);i=cond(pm[p].R)*(V[p]-V[3])}
+  else{const q=(p+1)%3;V=nodeV(nn,e,p,q);i=cond(pm[p].R)*(V[p]-V[q])}
+  i*=sim.I;Iw.push(i);
+  gauss.push(sim.grid[p].map((row,b)=>{const ib=pm[p].G?i*pm[p].br[b].g/pm[p].G:0;
+   return row.map(s=>{const k={ok:1,short:0,open:0,rev:-1,part:1-f}[s];return Math.round(cfg.S*ib*k*nz()*10)/10})}))}
+ return{R,L,gauss,Iw,pm}}
+
+/* ---------- 역해석: 선간값 → 상값 ---------- */
+function phaseFromLines(conn,m){const notes=[],inf=m.map(v=>v===Infinity),ni=inf.filter(Boolean).length;let ph=[null,null,null],amb=false;
+ if(ni===0){let r=[(m[0]+m[2]-m[1])/2,(m[0]+m[1]-m[2])/2,(m[1]+m[2]-m[0])/2];const mx=Math.max(...m);
+  if(r.some(x=>x<-0.03*mx))notes.push('선간값이 서로 모순(한 값이 다른 두 값의 합보다 큼) → 접촉 불량 여부 확인 후 재측정');
+  r=r.map(x=>Math.max(x,1e-9));
+  if(conn==='Y')ph=r;else{const mxr=Math.max(...r),sm=r.filter(x=>x<0.02*mxr).length;
+   if(sm>=2){const k=m.indexOf(Math.min(...m)),o=[0,1,2].filter(x=>x!==k);ph=[0,0,0];ph[k]=m[k];o.forEach(j=>ph[j]=m[o[0]]+m[o[1]]);amb=true;
+    notes.push(`${LN[k]} 권선이 거의 0 Ω(단락) → 나머지 두 권선은 병렬값만 측정됨. 두 권선이 같다고 가정해 표시`)}
+   else{const S=r[0]*r[1]+r[1]*r[2]+r[2]*r[0];ph=[S/r[2],S/r[0],S/r[1]].map(x=>x>1e6?Infinity:x)}}
+  return{ph,notes,amb,r}}
+ if(ni===2){const fi=inf.indexOf(false),X=[2,0,1][fi];// 유한 선간에 안 걸린 단자
+  if(conn==='Y'){ph=[0,1,2].map(i=>i===X?Infinity:m[fi]/2);amb=true;notes.push(`${['U','V','W'][X]}상 단선. 나머지 두 상은 합계(${fmt(m[fi])} Ω)만 알 수 있어 반씩 나눠 표시`)}
+  else{ph=[Infinity,Infinity,Infinity];ph[fi]=m[fi];notes.push(`${['U','V','W'][X]} 단자에 붙은 두 권선 모두 단선`)}
+  return{ph,notes,amb}}
+ if(ni===3){ph=[Infinity,Infinity,Infinity];notes.push(conn==='Y'?'세 선간 모두 개방: 2개 상 이상 단선 또는 중성점(스타 포인트) 결선부 단선':'세 권선 모두 단선 또는 단자부 탈락');amb=conn==='Y';return{ph,notes,amb}}
+ notes.push('선간 1곳만 OL은 물리적으로 불가능(단선이면 2곳이 함께 OL) → 측정 접촉 불량, 재측정');return{ph:[null,null,null],notes,amb,bad:true}}
+
+/* ---------- 코일 단위 조합 후보 ---------- */
+const candCache={};
+function cands(Ns,Np){const key=Ns+'x'+Np;if(candCache[key])return candCache[key];const out=[],K=Math.min(8,Ns*Np);
+ const ratio=a=>{let G=0;for(const s of a)G+=1/(Ns-s);return Np/(Ns*G)};
+ for(let o=0;o<=Np;o++){const a=Np-o;if(!a){out.push({o,s:[],ratio:Infinity});continue}
+  const rec=(arr,max,left)=>{if(arr.length===a){out.push({o,s:arr.slice(),ratio:ratio(arr)});return}
+   for(let v=Math.min(max,left,Ns-1);v>=0;v--){arr.push(v);rec(arr,v,left-v);arr.pop()}};rec([],Ns-1,K)}
+ out.push({o:0,s:[],dead:true,ratio:0});return candCache[key]=out}
+function candText(c,Np){if(c.dead)return'브랜치 전체 또는 상 단자 간 완전 단락';if(c.ratio===Infinity)return'모든 브랜치 단선 (상 단선)';
+ const t=[];if(c.o)t.push(`병렬 브랜치 ${c.o}개 단선`);const sh=c.s.filter(x=>x>0);
+ const grp={};sh.forEach(x=>grp[x]=(grp[x]||0)+1);
+ for(const k of Object.keys(grp).sort((a,b)=>b-a))t.push(grp[k]>1?`브랜치 ${grp[k]}개에서 각각 코일 ${k}개 단락`:`브랜치 1개에서 코일 ${k}개 단락`);
+ return t.length?t.join(' + '):'정상'}
+function matchR(rho,cfg){const C=cands(cfg.Ns,cfg.Np),tl=Math.log(1+cfg.tolR);
+ if(rho===Infinity)return{best:C.filter(c=>c.ratio===Infinity),score:0,fit:true};
+ if(rho<0.02)return{best:C.filter(c=>c.dead),score:0,fit:true};
+ const sc=C.filter(c=>isFinite(c.ratio)&&c.ratio>0).map(c=>({c,e:Math.abs(Math.log(rho/c.ratio))})).sort((a,b)=>a.e-b.e);
+ const b=sc[0],best=sc.filter(x=>Math.abs(x.c.ratio-b.c.ratio)<1e-9).map(x=>x.c);
+ const alt=[];for(const x of sc){if(Math.abs(x.c.ratio-b.c.ratio)<1e-9)continue;if(x.e>3*tl||alt.length>=3)break;if(!alt.some(a=>Math.abs(a.ratio-x.c.ratio)<1e-9))alt.push(x.c)}
+ return{best,alt,score:b.e,fit:b.e<=tl}}
+
+/* ---------- 가우스 분석 ---------- */
+function analyzeGauss(G,cfg,Iexp){const has=G.some(r=>r.some(v=>v!=null&&!Number.isNaN(v)));if(!has)return null;
+ const tb=cfg.tolB,S=cfg.S,out={coils:[],br:[],find:[]};
+ let sum=0;G.forEach(r=>r.forEach(v=>{if(v!=null&&!Number.isNaN(v))sum+=v}));const sg=sum<0?-1:1;
+ out.sg=sg;if(sg<0)out.find.push(['warn','상 전체 가우스 부호가 (−): 주입 방향 반대 또는 상 전체 결선(U1/U2) 반대. 아래 판정은 부호를 뒤집어 계산']);
+ const refs=G.map(r=>{const v=r.filter(x=>x!=null&&!Number.isNaN(x)).map(x=>x*sg);if(!v.length)return null;const mx=Math.max(...v);if(mx<=0)return 0;
+  const k=v.filter(x=>x>=0.4*mx).sort((a,b)=>a-b);return k[Math.floor(k.length/2)]});
+ const Bh=Iexp>0&&isFinite(S)?S*Iexp/cfg.Np:null;
+ const pref=Bh??Math.max(0,...refs.filter(x=>x!=null));const dead=0.15*pref;out.Bh=Bh;
+ G.forEach((row,b)=>{const ref=refs[b],vals=row.filter(x=>x!=null&&!Number.isNaN(x));
+  const isDead=ref!=null&&vals.every(x=>Math.abs(x)<dead);const rf=cfg.Np===1&&Bh?Bh:ref;
+  out.br.push({ref,dead:isDead,I:ref==null?null:(isDead?0:ref/S),na:ref==null});
+  out.coils.push(row.map(v=>{if(v==null||Number.isNaN(v))return{v:null,st:'na'};if(isDead)return{v,st:'open'};
+   const x=v*sg,r=x/rf;let st='ok';if(Math.abs(x)<dead||Math.abs(r)<0.15)st='short';else if(r<=-0.15)st='rev';else if(r<1-tb)st='part';else if(r>1+tb)st='high';
+   return{v,st,r}}))});
+ const known=out.br.filter(b=>!b.na);out.Isum=known.reduce((a,b)=>a+(b.I||0),0);
+ // 가우스로 추정한 코일 상태 → 예상 상저항 비율
+ let Gs=0,zero=false;out.coils.forEach((row,b)=>{if(out.br[b].dead)return;let R=0;row.forEach(c=>{R+=c.st==='short'?0:c.st==='part'?Math.max(0,c.r):1});if(R<1e-6)zero=true;else Gs+=1/R});
+ out.rhoG=zero?0:Gs?cfg.Np/(cfg.Ns*Gs):Infinity;
+ // 브랜치 전류 분배 일치 여부
+ if(cfg.Np>1&&known.length===cfg.Np&&out.Isum>0){const pr=out.coils.map((row,b)=>{if(out.br[b].dead)return 0;let R=0;row.forEach(c=>{R+=c.st==='short'?0:c.st==='part'?Math.max(0,c.r):1});return R>0?1/R:1e6});
+  const ps=pr.reduce((a,b)=>a+b,0);let mx=0;out.br.forEach((b,i)=>{mx=Math.max(mx,Math.abs(b.I/out.Isum-pr[i]/ps))});out.shareErr=mx;
+  if(mx>tb/2)out.find.push(['warn',`브랜치 간 전류 분배가 코일 상태로 계산한 값과 ${(mx*100).toFixed(0)}%p 차이 → 코일 사이 결선부 고저항(크림프/납땜 불량) 또는 측정 위치 오차 의심`])}
+ if(Iexp>0&&isFinite(S)){const k=out.Isum/Iexp;out.Ik=k;
+  if(k<1-tb)out.find.push(['bad',`코일로 흐른 전류 추정 ${fmt(out.Isum,2)} A < 권선 기대 전류 ${fmt(Iexp,2)} A (${pct(k)}) → 권선을 우회하는 경로 존재: 단자·리드 간 단락, 상간 단락, 또는 브랜치 단선`]);
+  else if(k>1+tb)out.find.push(['warn',`코일 전류 추정 ${fmt(out.Isum,2)} A가 주입 기대값 ${fmt(Iexp,2)} A보다 큼 → B_ref/I_ref 설정 또는 프로브 위치 확인`])}
+ return out}
+
+/* ---------- 종합 진단 ---------- */
+function diagnose(cfg,m){const res={cfg,global:[],phases:[]};
+ const Rl=m.R.map(v=>v==null||Number.isNaN(v)?null:v===Infinity?v:Math.max(0,v-2*cfg.Rlead));
+ if(Rl.some(v=>v==null)){res.global.push(['bad','선간 저항 3개를 모두 숫자 또는 OL로 입력하십시오']);return res}
+ const pr=phaseFromLines(cfg.conn,Rl);pr.notes.forEach(n=>res.global.push([pr.bad?'bad':'warn',n]));
+ let pl=null;const Ll=m.L.map(v=>v==null||Number.isNaN(v)?null:v);if(Ll.every(v=>v!=null))pl=phaseFromLines(cfg.conn,Ll);
+ // Y결선 상간 단락 서명: 델타 등가 3변 중 1변만 낮고 2변은 정상
+ let ip=null;if(cfg.conn==='Y'&&Rl.every(isFinite)){const P0=[cfg.R0,cfg.R0,cfg.R0],H=lineFromPhases('Y',P0);
+  for(let k=0;k<3;k++){if(Rl[k]>=H[k]*(1-2*cfg.tolR))continue;let lo=0,hi=1e4*cfg.R0;
+   for(let it=0;it<60;it++){const md=(lo+hi)/2;if(lineFromPhases('Y',P0,{pair:k,R:md})[k]<Rl[k])lo=md;else hi=md}
+   const Rs=(lo+hi)/2,pd=lineFromPhases('Y',P0,{pair:k,R:Rs}),err=Math.max(...pd.map((v,j)=>Math.abs(v-Rl[j])/H[j]));
+   if(err<=cfg.tolR&&(!ip||err<ip.err))ip={pair:k,Rs:Rs<1e-4*cfg.R0?0:Rs,err}}
+  if(ip){const k=ip.pair,Rs=ip.Rs;
+   res.global.push(['bad',`${LN[k]} 단자 간(상간) 단락 추정: 권선 외부 등가 단락저항 ≈ ${fmt(Rs,3)} Ω. 두 상 권선 자체는 정상 범위 → 단자대·리드·커넥터 핀 간 단락, 절연 손상 확인`])}}
+ res.ip=ip;
+ for(let i=0;i<3;i++){const P={i,name:phName(cfg.conn,i),Rm:pr.ph[i],Lm:pl?pl.ph[i]:null,find:[],st:'ok'};
+  const add=(s,t)=>{P.find.push([s,t]);if(s==='bad'||(s==='warn'&&P.st==='ok'))P.st=s};
+  if(P.Rm==null){P.st='warn';P.title='판정 불가';res.phases.push(P);continue}
+  P.rho=P.Rm/cfg.R0;if(P.rho>20){P.rho=Infinity;P.Rm=Infinity}P.lam=P.Lm!=null?P.Lm/cfg.L0:null;
+  const inIp=ip&&PAIRS[ip.pair].includes(i);
+  if(ip){P.title=inIp?`${LN[ip.pair]} 상간 단락 영향`:'상간 단락 영향(분리 불가)';add(inIp?'bad':'warn','상간 단락이 있으면 선간값에서 개별 상저항을 분리할 수 없습니다. 아래 가우스 결과로 권선 상태를 보십시오.')}
+  else{const mr=matchR(P.rho,cfg);P.match=mr;
+   if(P.rho===Infinity){P.title='상 단선';add('bad',pr.amb&&cfg.conn==='Y'&&pr.ph.filter(x=>x===Infinity).length>1?'단선 상 특정 불가(2상 이상 단선 가능)':'모든 병렬 브랜치가 끊김: 단자 압착·리드선·중성점 결선부·코일 간 연결부 확인')}
+   else if(P.rho<0.02){P.title='완전 단락';add('bad','상 저항이 거의 0: 상 단자 간 직접 단락 또는 브랜치 전체 단락')}
+   else if(mr.fit){const t=mr.best.map(c=>candText(c,cfg.Np));P.title=t[0];
+    if(t[0]!=='정상'){add('bad','저항 기준 추정: '+t.join(' / 또는 '));if(cfg.Np>1||mr.best[0].s.some(x=>x>0))add('warn','저항만으로는 어느 브랜치·어느 코일인지 알 수 없음 → 가우스 측정으로 위치 특정')}}
+   else{const b=mr.best[0];
+    if(P.rho>1){const dR=P.Rm-cfg.R0;P.title='저항 상승(조합 불일치)';
+     add('bad',`정상 대비 +${pct(P.rho-1)} — 코일 단위 단선 조합과 맞지 않음 → 고저항 접속(크림프·납땜·커넥터 접촉 불량) 의심, 초과분 ≈ ${fmt(dR,3)} Ω`);
+     if(mr.alt&&b.ratio>1)add('warn','가장 가까운 코일 조합: '+candText(b,cfg.Np)+` (예상 ${pct(b.ratio)})`)}
+    else{const Gn=cfg.Np/(cfg.Ns*P.rho)-(cfg.Np-1)/cfg.Ns,k=Gn>0?cfg.Ns-1/Gn:NaN;P.title='저항 감소(부분 단락)';
+     add('bad',`정상 대비 ${pct(P.rho-1)} — 코일 정수 개 단락과 맞지 않음 → 코일 일부 턴 단락 추정, 한 브랜치 기준 등가 약 ${fmt(k,2)}개 코일분 단락`);
+     add('warn','가장 가까운 조합: '+candText(b,cfg.Np)+` (예상 ${pct(b.ratio-1)})`)}}
+   if(P.lam!=null&&isFinite(P.rho)&&P.rho>=0.02){const d=Math.log(P.lam)-Math.log(P.rho),tl=Math.log(1+cfg.tolL);
+    if(P.lam===Infinity){}else if(d<-tl&&P.lam<1-cfg.tolL){add(mr.fit&&P.title==='정상'?'bad':'warn',`L이 R보다 더 크게 감소(L ${pct(P.lam)} / R ${pct(P.rho)}) → 턴(층간) 단락 의심. 단락 턴이 2차 단락 권선처럼 자속을 상쇄해 L이 먼저 떨어짐`);if(P.title==='정상')P.title='턴(층간) 단락 의심'}
+    else if(d<-tl&&P.rho>1)add('warn',`L은 정상(${pct(P.lam)})인데 R만 상승(${pct(P.rho)}) → 코일 자체가 아니라 직렬 접속부(단자·크림프·납땜) 저항 증가로 판단`)
+    else if(d>tl)add('warn',`L이 R보다 높게 측정(L ${pct(P.lam)} / R ${pct(P.rho)}) → R 측정 접촉저항 또는 LCR 측정 조건 확인`)}}
+  // 권선 기대 전류
+  const I=m.I[i];let Iexp=null;if(I>0){if(cfg.conn==='Y')Iexp=I;else{const o=[0,1,2].filter(x=>x!==i).map(x=>pr.ph[x]),ro=o[0]+o[1],ri=P.Rm;Iexp=!isFinite(ro)?I:(!isFinite(ri)?0:I*ro/(ro+ri))}}
+  P.Iexp=Iexp;const g=analyzeGauss(m.G[i],cfg,Iexp);P.g=g;
+  if(g){g.find.forEach(([s,t])=>add(s,t));const loc=[];
+   g.coils.forEach((row,b)=>{if(g.br[b].dead){loc.push(`브랜치${b+1} 단선`);return}row.forEach((c,n)=>{const nm=`브랜치${b+1}-코일${n+1}`;
+    if(c.st==='short')loc.push(nm+' 단락');else if(c.st==='rev')loc.push(nm+' 역결선');else if(c.st==='part')loc.push(`${nm} 턴단락 의심(B ${pct(c.r)})`);else if(c.st==='high')loc.push(`${nm} 가우스 과대(B ${pct(c.r)}) — 측정 위치 확인`)})});
+   const deadAll=g.br.length&&g.br.every(b=>b.dead||b.na)&&g.br.some(b=>b.dead);
+   if(deadAll&&(ip&&inIp||P.rho!=null&&P.rho<0.5)){loc.length=0;g.coils.forEach(r=>r.forEach(c=>{if(c.st==='open')c.st='short'}));
+    add('bad',ip?'가우스 전 코일 ≈0: 주입 전류가 상간 단락 경로로 우회 (단선이 아님)':'가우스 전 코일 ≈0인데 저항도 ≈0 → 상 단자 간 단락 또는 브랜치 전체 단락으로 전류 우회 (단선이 아님)');if(!ip)P.title='상 단자 간/브랜치 전체 단락'}
+   else
+   loc.forEach(t=>add(/턴단락|과대/.test(t)?'warn':'bad','가우스 위치 판정: '+t));
+   if(g.coils.some(r=>r.some(c=>c.st==='rev')))add('warn','역결선은 R·L이 정상으로 나와도 추력 저하·발열·진동을 만듭니다. 가우스로만 검출 가능');
+   if(!ip&&P.rho!=null&&isFinite(g.rhoG)&&isFinite(P.rho)&&g.rhoG>0){const e=Math.abs(Math.log(P.rho/g.rhoG));P.cons=e<=Math.log(1+cfg.tolR)+0.02;
+    add(P.cons?'ok':'warn',P.cons?`가우스로 찾은 코일 상태의 예상 저항(${pct(g.rhoG)})이 측정 저항(${pct(P.rho)})과 일치 → 판정 신뢰도 높음`:`가우스 기준 예상 저항 ${pct(g.rhoG)} vs 측정 ${pct(P.rho)} 불일치 → 미측정 코일, 결선부 고저항, 가우스 측정 위치 재확인`)}
+   else if(!ip&&P.rho===Infinity&&g.rhoG===Infinity)add('ok','가우스(전 브랜치 0)와 저항(OL) 모두 단선으로 일치');
+   if(g.sg<0&&!loc.length)P.title='상 전체 극성 반대 의심';
+   if(!ip&&!loc.length&&g.Ik!=null&&g.Ik<1-cfg.tolB&&P.rho!=null&&isFinite(P.rho)&&P.rho<1-cfg.tolR){
+    P.find=P.find.filter(f=>!/^(정상 대비|가장 가까운|L이 R|가우스 기준 예상|저항 기준 추정|저항만으로는)/.test(f[1]));
+    const Rs=1/(1/P.Rm-1/cfg.R0);P.title='단자 간 단락 (권선 외부 우회)';
+    add('bad',`코일들은 서로 같은 비율로 약함(코일 자체 이상 없음) + 상 저항 ${pct(P.rho)} + 코일 전류 부족 → 권선 밖에서 ${cfg.conn==='Y'?'상 단자':'권선 양 끝 단자'} 사이가 약 ${fmt(Rs,3)} Ω로 단락: 단자대·커넥터 핀·리드 절연 확인`)}
+   if(loc.length&&P.st!=='ok'&&!ip)P.title=loc.filter(t=>!/과대/.test(t)).slice(0,3).join(', ')||P.title}
+  if(P.st==='ok'&&P.title!=='정상'&&!ip)P.st='warn';
+  res.phases.push(P)}
+ // 전체 판단
+ const fr=res.phases.map(p=>p.rho).filter(x=>x!=null&&isFinite(x)&&x>0);
+ if(fr.length===3&&!ip){const mx=Math.max(...fr),mn=Math.min(...fr),av=fr.reduce((a,b)=>a+b)/3;res.unb=(mx-mn)/av;
+  if(res.unb<=cfg.tolR&&Math.abs(av-1)>cfg.tolR){res.phases.forEach(p=>{p.st='warn';p.title='3상 공통 편차 — 설정·온도 확인 먼저';p.find.unshift(['warn','3상이 같은 비율로 벗어났으므로 아래 개별 판정은 설정값을 바로잡은 뒤 다시 보십시오'])});res.global.unshift(['warn',`3상이 모두 같은 비율(${pct(av-1)})로 벗어남 → 고장보다 R_c 스펙값·온도 입력·리드 저항·측정기 영점 오류 가능성이 큼. 3상 불평형은 ${pct(res.unb)}뿐`])}}
+ const ir=m.IR;if(ir!=null&&!Number.isNaN(ir)){const mn=+$('irmin').value||100;res.global.push(ir<1?['bad',`절연저항 ${fmt(ir,2)} MΩ < 1 MΩ → 권선–프레임 지락(접지 단락). 구동 금지`]:ir<mn?['warn',`절연저항 ${fmt(ir,1)} MΩ < 기준 ${mn} MΩ → 습기·오염·절연 열화 확인`]:['ok',`절연저항 ${fmt(ir,0)} MΩ 합격`])}
+ if(m.C!=null&&m.Cref!=null&&m.Cref>0&&!Number.isNaN(m.C)){const k=m.C/m.Cref-1;res.global.push(Math.abs(k)>0.2?['warn',`권선–프레임 정전용량 ${pct(k)} 차이 → 절연 두께·함침 상태·권선 위치 차이 의심 (단락/단선 위치 판정에는 사용 안 함)`]:['ok','권선–프레임 정전용량 정상 범위'])}
+ return res}
+
+/* ---------- UI ---------- */
+const ST=['ok','short','open','rev','part'],STK={ok:'정상',short:'단락',open:'단선',rev:'역결선',part:'턴단락',high:'과대',na:'미측정'};
+let simGrid=null;
+function ensureSim(c){const g=[0,1,2].map(p=>Array.from({length:c.Np},(_,b)=>Array.from({length:c.Ns},(_,n)=>simGrid?.[p]?.[b]?.[n]||'ok')));simGrid=g}
+function gridCols(c){return`grid-template-columns:72px repeat(${c.Ns},minmax(62px,1fr))`}
+function buildGaussInputs(){const c=readCfg(),old={};document.querySelectorAll('.gin').forEach(e=>old[e.id]=e.value);
+ $('gin').innerHTML=[0,1,2].map(p=>`<div class="box" style="margin-top:10px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${phName(c.conn,p)}상</h3>
+ <div class="f" style="margin:0;min-width:260px"><label for="ii${p}">주입 전류</label><input id="ii${p}" class="gin" inputmode="decimal" value="${esc(old['ii'+p]??'')}"><span class="u">A</span></div></div>
+ <div class="scroll"><div class="cg" style="${gridCols(c)}">${Array.from({length:c.Np},(_,b)=>`<span class="rl">브랜치${b+1}</span>`+Array.from({length:c.Ns},(_,n)=>{const id=`g${p}_${b}_${n}`;
+ return`<input id="${id}" class="gin" inputmode="decimal" aria-label="${phName(c.conn,p)}상 브랜치${b+1} 코일${n+1} 가우스" placeholder="C${n+1}" value="${esc(old[id]??'')}">`}).join('')).join('')}</div></div></div>`).join('');
+ $('injhint').innerHTML=c.conn==='Y'?'Y결선: 시험 상 단자 → 나머지 두 단자 묶음으로 정전류 주입. 정상 코일이 <b>+</b>로 읽히는 프로브 방향 유지. 칸은 G 단위, 미측정은 비워 두십시오.':'Δ결선: 시험 권선 양 끝 단자 사이에 정전류 주입(권선 전류는 측정 저항으로 자동 계산). 정상 코일이 <b>+</b>로 읽히는 방향 유지. 칸은 G 단위.'}
+function readMeas(){const c=readCfg();return{R:[0,1,2].map(i=>parseVal($('r'+i).value)),L:[0,1,2].map(i=>parseVal($('l'+i).value)),IR:parseVal($('ir').value),C:parseVal($('cm').value),Cref:parseVal($('cref').value),
+ I:[0,1,2].map(p=>parseVal($('ii'+p)?.value)),G:[0,1,2].map(p=>Array.from({length:c.Np},(_,b)=>Array.from({length:c.Ns},(_,n)=>parseVal($(`g${p}_${b}_${n}`)?.value))))}}
+function li(s,t){return`<li${s==='ok'?'':''}><span class="${s}">${s==='bad'?'이상':s==='warn'?'주의':'확인'}</span> ${esc(t)}</li>`}
+function render(res){const c=res.cfg;let h='';
+ if(!res.phases.length){$('out').innerHTML=`<ul class="fd">${res.global.map(([s,t])=>li(s,t)).join('')}</ul>`;return}
+ h+=`<div class="sum">${res.phases.map(p=>`<div class="chip ${p.st==='ok'?'':p.st}"><div class="h">${esc(p.name)}상 ${p.st==='ok'?'정상':p.st==='bad'?'이상':'주의'}</div><p>${esc(p.title||'')}</p></div>`).join('')}</div>`;
+ if(res.global.length)h+=`<ul class="fd">${res.global.map(([s,t])=>li(s,t)).join('')}</ul>`;
+ if(res.unb!=null)h+=`<p class="note">3상 저항 불평형 (max−min)/평균 = ${pct(res.unb)} · 기준 상저항 R<sub>0</sub> = ${fmt(c.R0,4)} Ω (온도 보정 R<sub>c</sub> = ${fmt(c.RcT,4)} Ω) · L<sub>0</sub> = ${fmt(c.L0,3)} mH</p>`;
+ for(const p of res.phases){h+=`<div class="card"><h3>${esc(p.name)}상 <span class="tag ${p.st}">${p.st==='ok'?'정상':p.st==='bad'?'이상':'주의'}</span></h3>
+ <div class="scroll"><table><thead><tr><th>항목</th><th class="n">측정(상 환산)</th><th class="n">정상 기대</th><th class="n">비율</th></tr></thead><tbody>
+ <tr><td>상 저항 R</td><td class="n">${fmt(p.Rm,4)} Ω</td><td class="n">${fmt(c.R0,4)} Ω</td><td class="n">${p.rho!=null?pct(p.rho):'—'}</td></tr>
+ <tr><td>상 인덕턴스 L</td><td class="n">${p.Lm!=null?fmt(p.Lm,3)+' mH':'—'}</td><td class="n">${fmt(c.L0,3)} mH</td><td class="n">${p.lam!=null?pct(p.lam):'—'}</td></tr>
+ ${p.Iexp!=null?`<tr><td>권선 기대 전류 / 가우스 추정 전류</td><td class="n">${p.g?fmt(p.g.Isum,3)+' A':'—'}</td><td class="n">${fmt(p.Iexp,3)} A</td><td class="n">${p.g&&p.g.Ik!=null?pct(p.g.Ik):'—'}</td></tr>`:''}
+ </tbody></table></div>`;
+  if(p.g){h+=`<div class="scroll"><div class="cg" style="${gridCols(c)}">${p.g.coils.map((row,b)=>`<span class="rl">브랜치${b+1}${p.g.br[b].I!=null?`<br>${fmt(p.g.br[b].I,2)} A`:''}</span>`+row.map((x,n)=>`<div class="cell st-${x.st==='ok'?'':x.st}" title="${STK[x.st]}"><span>C${n+1} · ${STK[x.st]}</span><b>${x.v==null?'—':fmt(x.v,1)+' G'}</b></div>`).join('')).join('')}</div></div>`}
+  h+=`<ul class="fd">${p.find.map(([s,t])=>li(s,t)).join('')||li('ok','특이사항 없음')}</ul>`;
+  if(p.match&&p.match.alt&&p.match.alt.length&&p.rho!=null&&isFinite(p.rho)){h+=`<details><summary>저항 기준 후보 조합 (가까운 순)</summary><table><thead><tr><th>조합</th><th class="n">예상 비율</th></tr></thead><tbody>${[...p.match.best.slice(0,4),...p.match.alt].map(x=>`<tr><td>${esc(candText(x,c.Np))}</td><td class="n">${pct(x.ratio)}</td></tr>`).join('')}</tbody></table></details>`}
+  h+='</div>'}
+ $('out').innerHTML=h}
+function runDiag(){const c=readCfg();const r=diagnose(c,readMeas());render(r);save();return r}
+function updExpect(){const c=readCfg();ensureSim(c);
+ const line=lineFromPhases(c.conn,[c.R0,c.R0,c.R0]).map(v=>v+2*c.Rlead)[0],lineL=lineFromPhases(c.conn,[c.L0,c.L0,c.L0])[0];
+ $('expect').innerHTML=`정상 기대값 @ ${fmt(c.Tmeas,1)} °C — 상 저항 <b>${fmt(c.R0,4)} Ω</b>, 선간 저항 <b>${fmt(line,4)} Ω</b>(리드 포함), 상 L <b>${fmt(c.L0,3)} mH</b>, 선간 L <b>${fmt(lineL,3)} mH</b>`;
+ $('sens').textContent=isFinite(c.S)?`코일 감도 = B_ref ÷ (I_ref/N_p) = ${fmt(c.S,2)} G/A (코일 전류 1 A당)`:'B_ref, I_ref를 입력하면 코일 감도를 계산합니다';
+ buildGaussInputs();renderSim()}
+function simParams(){const c=readCfg();return{grid:simGrid,f:Math.min(0.99,Math.max(0,(+$('sf').value||0)/100)),short:+$('ssh').value,rs:Math.max(0,+$('srs').value||0),I:+$('si').value||0,noise:Math.max(0,(+$('sn').value||0)/100),rnd:Math.random}}
+function renderSim(){const c=readCfg();ensureSim(c);
+ $('sgrid').innerHTML=[0,1,2].map(p=>`<div class="box" style="margin-top:10px"><h3>${phName(c.conn,p)}상</h3><div class="scroll"><div class="cg" style="${gridCols(c)}">${simGrid[p].map((row,b)=>`<span class="rl">브랜치${b+1}</span>`+row.map((s,n)=>`<button class="cell st-${s==='ok'?'':s}" data-p="${p}" data-b="${b}" data-n="${n}" aria-label="${phName(c.conn,p)}상 브랜치${b+1} 코일${n+1}: ${STK[s]}"><span>C${n+1}</span><b>${STK[s]}</b></button>`).join('')).join('')}</div></div></div>`).join('');
+ const s=simulate(c,{...simParams(),rnd:null});lastSim=s;
+ $('sout').innerHTML=`<table><thead><tr><th>측정 항목</th><th class="n">${LN[0]}</th><th class="n">${LN[1]}</th><th class="n">${LN[2]}</th></tr></thead><tbody>
+ <tr><td>선간 저항 (Ω)</td>${s.R.map(v=>`<td class="n">${fmt(v,4)}</td>`).join('')}</tr><tr><td>선간 L (mH)</td>${s.L.map(v=>`<td class="n">${fmt(v,3)}</td>`).join('')}</tr></tbody></table><p class="note">가우스 시험 시 권선 전류: ${s.Iw.map((v,p)=>`${phName(c.conn,p)}상 ${fmt(v,3)} A`).join(' · ')}. 표는 잡음 없는 값이며, 진단 탭으로 보낼 때 설정한 잡음이 더해집니다.</p>`}
+let lastSim=null;
+function sendSim(){const c=readCfg(),s=simulate(c,simParams());
+ s.R.forEach((v,i)=>$('r'+i).value=v===Infinity?'OL':v.toFixed(4));s.L.forEach((v,i)=>$('l'+i).value=v===Infinity?'OL':v.toFixed(3));
+ const sp=simParams();for(let p=0;p<3;p++){$('ii'+p).value=sp.I;s.gauss[p].forEach((row,b)=>row.forEach((v,n)=>$(`g${p}_${b}_${n}`).value=v))}
+ $('samp').textContent='시뮬레이터에서 보낸 값';setView('diag');return runDiag()}
+function setView(v){for(const b of document.querySelectorAll('.tabs button'))b.setAttribute('aria-selected',b.dataset.v===v);
+ for(const k of['diag','sim','th'])$('v-'+k).hidden=k!==v;try{history.replaceState(null,'','#'+v)}catch(e){}}
+const SAVE_IDS=['conn','ns','np','rc','lc','tref','tmeas','rlead','tolr','toll','tolb','bref','iref','irmin'];
+function save(){try{const o={};SAVE_IDS.forEach(i=>o[i]=$(i).value);localStorage.setItem('lmdiag.cfg',JSON.stringify(o))}catch(e){}}
+function load(){try{const o=JSON.parse(localStorage.getItem('lmdiag.cfg')||'null');if(o)SAVE_IDS.forEach(i=>{if(o[i]!=null)$(i).value=o[i]});return!!o}catch(e){return false}}
+
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
+['conn','ns','np','rc','lc','tref','tmeas','rlead','bref','iref'].forEach(i=>$(i).addEventListener('change',()=>{updExpect();save()}));
+['sf','ssh','srs','si','sn'].forEach(i=>$(i).addEventListener('change',renderSim));
+$('sgrid').addEventListener('click',e=>{const b=e.target.closest('button.cell');if(!b)return;const{p,b:br,n}=b.dataset;const cur=simGrid[p][br][n];simGrid[p][br][n]=ST[(ST.indexOf(cur)+1)%ST.length];renderSim()});
+$('sreset').addEventListener('click',()=>{simGrid=null;$('ssh').value='-1';renderSim()});
+$('ssend').addEventListener('click',sendSim);
+$('run').addEventListener('click',runDiag);
+$('clr').addEventListener('click',()=>{document.querySelectorAll('#v-diag input').forEach(i=>{if(i.id!=='irmin')i.value=''});$('samp').textContent='';$('out').innerHTML='<p class="note">측정값을 넣고 진단 실행을 누르십시오.</p>'});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(['diag','sim','th'].includes(h))setView(h)});
+
+// 시작: 예시 고장(V상 브랜치2-코일3 단락, W상 브랜치1-코일2 역결선)으로 진단 화면을 채움
+const had=load();updExpect();
+if(!had){const c=readCfg();ensureSim(c);simGrid[1][Math.min(1,c.Np-1)][Math.min(2,c.Ns-1)]='short';simGrid[2][0][Math.min(1,c.Ns-1)]='rev';renderSim();sendSim();$('samp').innerHTML='<span class="sample">예시 데이터: V상 B2-C3 단락, W상 B1-C2 역결선을 시뮬레이터로 주입한 값</span>'}
+const h0=location.hash.slice(1);setView(['diag','sim','th'].includes(h0)?h0:'diag');
+window.LMD={diagnose,simulate,readCfg,phaseFromLines,lineFromPhases,matchR,cands,analyzeGauss};
+}
+</script>
+</body>
+</html>
