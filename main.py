@@ -11,14 +11,15 @@ def main():
     from PySide6.QtGui import QFont
     from PySide6.QtWidgets import QApplication
 
-    from mosfet_sim.gui.main_window import MainWindow
+    from mosfet_sim.gui.main_window import MainWindow, apply_light_theme
 
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
+    apply_light_theme(app)  # Windows 다크 모드에서도 글자가 보이도록 밝은 테마 고정
     f = QFont("Malgun Gothic", 9)
     app.setFont(f)
     w = MainWindow()
-    w.show()
+    w.showMaximized()
     sys.exit(app.exec())
 
 

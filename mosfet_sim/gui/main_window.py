@@ -30,7 +30,17 @@ from .schematic import HBridgeWidget
 LEVEL_COLORS = {"위험": "#c62828", "경고": "#e67e00", "주의": "#8a6d00", "정보": "#456"}
 
 STYLE = """
+QMainWindow, QWidget { color: #1a1f27; }
 QMainWindow { background: #eef1f5; }
+QLineEdit { background: #ffffff; color: #1a1f27; border: 1px solid #b8c0ca; border-radius: 2px;
+            padding: 1px 3px; min-height: 18px; }
+QLineEdit:focus { border: 1px solid #2f6fc0; }
+QComboBox QAbstractItemView { background: #ffffff; color: #1a1f27; selection-background-color: #cfe0f7;
+                              selection-color: #1a1f27; }
+QListWidget { background: #ffffff; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: #eef1f5; }
+QStatusBar { color: #1a1f27; }
+QToolBar QLineEdit { background: #ffffff; color: #1a1f27; }
 QGroupBox { font-weight: bold; border: 1px solid #c5ccd6; border-radius: 4px; margin-top: 10px;
             background: #ffffff; padding: 6px 4px 4px 4px; }
 QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #1f3a5f; }
@@ -38,17 +48,44 @@ QToolBar { background: #1f3a5f; spacing: 4px; padding: 3px; border: none; }
 QToolBar QToolButton { color: white; padding: 4px 8px; border-radius: 3px; }
 QToolBar QToolButton:hover { background: #2f5585; }
 QToolBar QLabel { color: #dfe7f1; }
-QHeaderView::section { background: #dfe5ee; padding: 3px; border: 0px; border-right: 1px solid #c5ccd6;
+QHeaderView::section { color: #1a1f27; background: #dfe5ee; padding: 3px; border: 0px; border-right: 1px solid #c5ccd6;
                        border-bottom: 1px solid #c5ccd6; font-weight: bold; }
-QTableWidget { gridline-color: #e1e5ea; background: white; alternate-background-color: #f6f8fb; }
+QTableWidget { color: #1a1f27; gridline-color: #e1e5ea; background: white; alternate-background-color: #f6f8fb; }
 QTableWidget::item:selected { background: #cfe0f7; color: black; }
 QTabWidget::pane { border: 1px solid #c5ccd6; background: white; }
-QTabBar::tab { padding: 4px 10px; background: #dfe5ee; border: 1px solid #c5ccd6; border-bottom: none; }
+QTabBar::tab { color: #1a1f27; padding: 4px 8px; background: #dfe5ee; border: 1px solid #c5ccd6; border-bottom: none; }
 QTabBar::tab:selected { background: white; font-weight: bold; }
 QPushButton#run { background: #2e7d32; color: white; font-weight: bold; padding: 4px 12px; border-radius: 3px; }
 QLabel#disclaimer { color: #8a1c1c; }
-QLabel#summary { background: #f4f7fb; border: 1px solid #c5ccd6; border-radius: 3px; padding: 4px; }
+QLabel#summary { color: #1a1f27; background: #f8fafc; border: 1px solid #c5ccd6; border-radius: 3px; padding: 4px; }
 """
+
+
+def apply_light_theme(app):
+    """Windows 다크 모드 등 시스템 색상과 무관하게 밝은 테마로 고정.
+
+    Fusion 스타일은 OS 팔레트(다크 모드면 흰 글씨)를 그대로 받아오는데, 이 프로그램의 스타일시트는
+    밝은 배경을 지정하므로 '흰 배경 + 흰 글씨'가 되어 글자가 사라진다. 팔레트를 명시적으로 고정해 방지한다.
+    """
+    from PySide6.QtGui import QPalette
+    try:  # Qt 6.8+: OS 색 구성표 추종 해제
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+    except Exception:
+        pass
+    pal = QPalette()
+    colors = {
+        QPalette.Window: "#eef1f5", QPalette.WindowText: "#1a1f27", QPalette.Base: "#ffffff",
+        QPalette.AlternateBase: "#f6f8fb", QPalette.Text: "#1a1f27", QPalette.Button: "#f3f5f8",
+        QPalette.ButtonText: "#1a1f27", QPalette.BrightText: "#ffffff", QPalette.Highlight: "#2f6fc0",
+        QPalette.HighlightedText: "#ffffff", QPalette.ToolTipBase: "#ffffdc", QPalette.ToolTipText: "#1a1f27",
+        QPalette.PlaceholderText: "#9aa3ad", QPalette.Link: "#1f5fbf", QPalette.Light: "#ffffff",
+        QPalette.Midlight: "#e3e7ec", QPalette.Mid: "#b8c0ca", QPalette.Dark: "#8a939e", QPalette.Shadow: "#5a626c",
+    }
+    for role, c in colors.items():
+        pal.setColor(QPalette.All, role, QColor(c))
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        pal.setColor(QPalette.Disabled, role, QColor("#9aa3ad"))
+    app.setPalette(pal)
 
 
 class OptLine(QLineEdit):
@@ -216,13 +253,14 @@ class MainWindow(QMainWindow):
         top.addWidget(left)
         top.addWidget(center)
         top.addWidget(right)
-        top.setSizes([360, 880, 440])
         top.setStretchFactor(1, 1)
+        self._split_top = top
         bottom = self._build_bottom()
         vs = QSplitter(Qt.Vertical)
         vs.addWidget(top)
         vs.addWidget(bottom)
-        vs.setSizes([680, 300])
+        self._split_v = vs
+        self._sized = False
         wrap = QWidget()
         lay = QVBoxLayout(wrap)
         lay.setContentsMargins(4, 4, 4, 2)
@@ -231,6 +269,17 @@ class MainWindow(QMainWindow):
         disc.setObjectName("disclaimer")
         lay.addWidget(disc)
         self.setCentralWidget(wrap)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        if not self._sized:  # 최초 표시 시 실제 창 크기에 비례해 영역 배분 (모니터·배율 대응)
+            self._sized = True
+            W, H = max(self.width(), 800), max(self.height(), 500)
+            left = max(300, int(W * 0.21))
+            right = max(330, int(W * 0.24))
+            self._split_top.setSizes([left, W - left - right, right])
+            self._split_v.setSizes([int(H * 0.66), int(H * 0.34)])
+            self._split_center.setSizes([int(H * 0.66 * 0.5), int(H * 0.66 * 0.5)])
 
     def _build_left(self):
         w = QWidget()
@@ -416,22 +465,24 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(2, 2, 2, 2)
         top = QHBoxLayout()
         self.schem = HBridgeWidget()
+        self.schem.setMinimumSize(320, 190)
         top.addWidget(self.schem, 3)
         self.summary = QLabel()
         self.summary.setObjectName("summary")
         self.summary.setTextFormat(Qt.RichText)
         self.summary.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.summary.setMinimumWidth(260)
+        self.summary.setMinimumWidth(250)
         self.summary.setWordWrap(True)
         ssc = QScrollArea()
         ssc.setWidgetResizable(True)
         ssc.setFrameShape(QFrame.NoFrame)
         ssc.setWidget(self.summary)
-        ssc.setMinimumWidth(280)
+        ssc.setMinimumWidth(270)
+        ssc.setMaximumWidth(360)
         top.addWidget(ssc, 2)
         tw = QWidget()
         tw.setLayout(top)
-        tw.setMinimumHeight(260)
+        tw.setMinimumHeight(200)
 
         self.tabs = QTabWidget()
         self.pc_time = plots.PlotCanvas()
@@ -450,17 +501,23 @@ class MainWindow(QMainWindow):
         self.pc_qd = plots.PlotCanvas()
         self.loss_table = QTableWidget()
         self.tab_widgets = [
-            ("① 시간-온도", tt), ("②③ 전류-손실/온도", it), ("④ 주파수", self.pc_freq), ("⑤ Duty", self.pc_duty),
-            ("⑥ 모델별 손실", self.pc_mloss), ("⑦ 모델별 온도", self.pc_mtemp), ("⑨ Rds–Qg", self.pc_rq),
-            ("⑩ Q1~Q4 분포", self.pc_qd), ("손실 상세표", self.loss_table),
+            ("① 시간-온도", tt), ("②③ 전류", it), ("④ 주파수", self.pc_freq), ("⑤ Duty", self.pc_duty),
+            ("⑥ 손실 비교", self.pc_mloss), ("⑦ 온도 비교", self.pc_mtemp), ("⑨ Rds–Qg", self.pc_rq),
+            ("⑩ Q1~Q4", self.pc_qd), ("손실 표", self.loss_table),
         ]
         for name, wd in self.tab_widgets:
             self.tabs.addTab(wd, name)
+        tips = ["시간에 따른 MOSFET 온도", "전류에 따른 전력 손실 / 온도 상승", "PWM 주파수에 따른 발열",
+                "Duty에 따른 MOSFET별 발열", "MOSFET 모델별 전력 손실 비교", "MOSFET 모델별 예상 온도 비교",
+                "Rds(on)과 Qg 상관관계", "H-Bridge Q1~Q4 온도 분포", "소자별 손실 상세 표"]
+        for i, t in enumerate(tips):
+            self.tabs.setTabToolTip(i, t)
         self.tabs.currentChanged.connect(lambda i: self._update_tab(i))
         sp = QSplitter(Qt.Vertical)
         sp.addWidget(tw)
         sp.addWidget(self.tabs)
         sp.setSizes([290, 390])
+        self._split_center = sp
         v.addWidget(sp)
         return w
 
@@ -923,23 +980,26 @@ class MainWindow(QMainWindow):
         gate = L.gate_drive_total
         circ = L.circuit_total
         lines = [
-            f"<b style='font-size:11pt'>{res.mosfet.part_number}</b>",
-            "<table cellspacing=0 cellpadding=1>",
-            _tr("MOSFET 1개 평균 손실", fmt(L.per_mosfet_avg, "W")),
-            _tr(f"최대 손실 소자 ({mx.name})", fmt(mx.total, "W")),
-            _tr("Q1~Q4 [W]", " / ".join(f"{L.devices[n].total:.3f}" for n in DEVICES)),
-            _tr("H-Bridge 1채널 MOSFET 손실", fmt(L.mosfet_total, "W")),
-            _tr("게이트 드라이브 전력(1채널)", fmt(gate, "W") + (" (분배 불가)" if L.gate_split.get("mosfet") is None
-                                                           and gate is not None else "")),
-            _tr("  └ 외부 Rg + 드라이버", fmt(L.external_gate_loss, "W") if L.gate_split.get("mosfet") is not None else "미산출"),
-            _tr("구동회로 1채널 합계", fmt(circ, "W")),
-            _tr(f"전체 {d.channels}채널 합계", fmt(circ * d.channels, "W")),
-            _tr(f"{d.operation_time_s:g}초 운전 열에너지", fmt(circ * d.channels * d.operation_time_s, "J")),
-            _tr("최대 Tj (정상상태)", "미확인" if tmax is None else f"<b>{tmax:.1f} ℃</b>"),
-            _tr("열저항 적용", "미확인" if res.rth.r_self is None else f"{res.rth.r_self:.1f} ℃/W"
+            f"<b style='font-size:10pt'>{res.mosfet.part_number}</b>",
+            "<table width='100%' cellspacing=0 cellpadding=1>",
+            _tr("MOSFET 1개 평균", fmt(L.per_mosfet_avg, "W")),
+            _tr(f"최대 소자 ({mx.name})", fmt(mx.total, "W")),
+            _tr("Q1 / Q2", f"{L.devices['Q1'].total:.3f} / {L.devices['Q2'].total:.3f} W"),
+            _tr("Q3 / Q4", f"{L.devices['Q3'].total:.3f} / {L.devices['Q4'].total:.3f} W"),
+            _tr("브리지 MOSFET 합", fmt(L.mosfet_total, "W")),
+            _tr("게이트 구동 전력", fmt(gate, "W") + (" *" if L.gate_split.get("mosfet") is None
+                                                  and gate is not None else "")),
+            _tr("└ 외부Rg+드라이버", fmt(L.external_gate_loss, "W") if L.gate_split.get("mosfet") is not None else "미산출"),
+            _tr("구동회로 1채널", fmt(circ, "W")),
+            _tr(f"전체 {d.channels}채널", fmt(circ * d.channels, "W")),
+            _tr(f"{d.operation_time_s:g}초 열에너지", fmt(circ * d.channels * d.operation_time_s, "J")),
+            _tr("최대 Tj", "미확인" if tmax is None else f"<b>{tmax:.1f} ℃</b>"),
+            _tr("적용 열저항", "미확인" if res.rth.r_self is None else f"{res.rth.r_self:.1f} ℃/W"
                 + (" [근사]" if res.rth.approximate else "")),
-            _tr("열평형 반복", ("수렴" if res.converged else "미수렴/미적용") + f" ({res.iterations}회)"),
+            _tr("열평형 반복", ("수렴" if res.converged else "미적용") + f" ({res.iterations}회)"),
             "</table>",
+            ("<div style='color:#777; font-size:8pt'>* Rg 미설정 → 게이트 손실 분배 불가</div>"
+             if L.gate_split.get("mosfet") is None and gate is not None else ""),
         ]
         self.summary.setText("".join(lines))
 
@@ -1136,4 +1196,5 @@ class MainWindow(QMainWindow):
 
 
 def _tr(a, b):
-    return f"<tr><td style='color:#456; padding-right:8px'>{a}</td><td align=right>{b}</td></tr>"
+    return (f"<tr><td style='color:#456; padding-right:6px; white-space:nowrap'>{a}</td>"
+            f"<td align=right style='white-space:nowrap'>{b}</td></tr>")

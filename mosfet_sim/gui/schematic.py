@@ -38,7 +38,7 @@ class HBridgeWidget(QWidget):
         cbw = 26  # 컬러바 영역
         w = W - cbw - 60
         sx = w / 520.0
-        sy = (H - 30) / 300.0
+        sy = (H - 48) / 300.0  # 상단 제목 + 하단 주석 영역 확보
         s = min(sx, sy)
         ox = (w - 520 * s) / 2 + 6
         oy = 22
@@ -69,7 +69,7 @@ class HBridgeWidget(QWidget):
             p.drawArc(QRectF(P(205 + k * 27.5, 138), P(232.5 + k * 27.5, 162)), 0, 180 * 16)
         p.setPen(QColor("#444"))
         f2 = QFont(self.font()); f2.setPointSizeF(max(7, 8 * s)); p.setFont(f2)
-        p.drawText(P(222, 185), "리니어 모터 (부하)")
+        p.drawText(QRectF(P(185, 166), P(335, 190)), Qt.AlignCenter, "리니어 모터 (부하)")
         p.drawText(P(112, 145), "A"); p.drawText(P(398, 145), "B")
         # 전류 화살표
         p.setPen(QPen(QColor("#1f5fbf"), max(1.2, 1.5 * s)))
@@ -79,7 +79,7 @@ class HBridgeWidget(QWidget):
         p.drawLine(P(x0, y), P(x1, y))
         d = 8 if self.current_dir >= 0 else -8
         p.drawPolygon(QPolygonF([P(x1, y), P(x1 - d, y - 5), P(x1 - d, y + 5)]))
-        p.drawText(P(222, 108), f"I = {self.current:g} A, D = {self.duty:g}%")
+        p.drawText(QRectF(P(185, 92), P(335, 112)), Qt.AlignCenter, f"I={self.current:g}A, D={self.duty:g}%")
 
         # MOSFET 블록
         pos = {"Q1": (130, 80), "Q2": (130, 220), "Q3": (390, 80), "Q4": (390, 220)}
@@ -95,16 +95,20 @@ class HBridgeWidget(QWidget):
             p.drawRoundedRect(rect, 6 * s, 6 * s)
             lum = 0.299 * col.red() + 0.587 * col.green() + 0.114 * col.blue()
             p.setPen(QColor("#000" if lum > 140 else "#fff"))
-            f3 = QFont(self.font()); f3.setPointSizeF(max(7.5, 9 * s)); f3.setBold(True); p.setFont(f3)
-            top = QRectF(rect.left(), rect.top() + 2 * s, rect.width(), rect.height() / 3)
-            p.drawText(top, Qt.AlignCenter, n)
-            f4 = QFont(self.font()); f4.setPointSizeF(max(8, 11 * s)); f4.setBold(True); p.setFont(f4)
-            mid = QRectF(rect.left(), rect.top() + rect.height() / 3, rect.width(), rect.height() / 3)
-            p.drawText(mid, Qt.AlignCenter, "미확인" if t is None else f"{t:.1f} ℃")
-            f5 = QFont(self.font()); f5.setPointSizeF(max(7, 8 * s)); p.setFont(f5)
-            bot = QRectF(rect.left(), rect.top() + 2 * rect.height() / 3, rect.width(), rect.height() / 3 - 2 * s)
+            # 글자 크기를 상자 높이에 비례 (작은 창에서도 겹치지 않게)
+            rh = rect.height()
+            def font_px(ratio, bold=False):
+                ft = QFont(self.font()); ft.setPixelSize(max(7, int(rh * ratio))); ft.setBold(bold); return ft
+            third = rh / 3
+            p.setFont(font_px(0.24, True))
+            p.drawText(QRectF(rect.left(), rect.top(), rect.width(), third), Qt.AlignCenter, n)
+            p.setFont(font_px(0.30, True))
+            p.drawText(QRectF(rect.left(), rect.top() + third, rect.width(), third), Qt.AlignCenter,
+                       "미확인" if t is None else f"{t:.1f} ℃")
+            p.setFont(font_px(0.22))
             l = self.loss.get(n)
-            p.drawText(bot, Qt.AlignCenter, "-" if l is None else f"{l * 1e3:.0f} mW")
+            p.drawText(QRectF(rect.left(), rect.top() + 2 * third, rect.width(), third), Qt.AlignCenter,
+                       "-" if l is None else f"{l * 1e3:.0f} mW")
 
         # 컬러바
         bx = W - cbw - 44
