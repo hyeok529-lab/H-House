@@ -101,10 +101,11 @@ export function c400aProject(): Project {
     vw[`W${i}`] = { pole: 'S', value: q('120', 'G') };
   }
   const t1: GaussTest = {
-    ...emptyGaussTest('returned', 'U', 'V'),
+    ...emptyGaussTest('returned', 'U', 'W'),
     id: 'g-ret-u',
+    measuredCurrent: q('1', 'A'),
     readings: u,
-    note: '원자료: "U상 여자 시" — 인가 단자쌍·전류 미기재. U(+)-V(-)로 기록. U3~U8은 원자료 약 N 140~160 G',
+    note: 'U상 여자: U(+)-W(-), 단자 전류 1 A. U3~U8은 원자료 약 N 140~160 G (범위 입력)',
   };
   const t2: GaussTest = { ...emptyGaussTest('returned', 'V', 'W'), id: 'g-ret-vw', measuredCurrent: q('1', 'A'), readings: vw, note: '' };
   const t3: GaussTest = {
