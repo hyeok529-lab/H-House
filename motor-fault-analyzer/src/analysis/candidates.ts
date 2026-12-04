@@ -2,32 +2,33 @@
 import { acPair, buildNet, inject, pairDcr, windingCurrents } from '../circuit/network';
 import type { Faults, PairValues } from '../circuit/network';
 import type { Circuit } from '../model/topology';
-import type { GaussTest, PairKey, Project } from '../model/types';
+import type { Bridge, GaussTest, PairKey, Project } from '../model/types';
 import { PAIRS, PHASES } from '../model/types';
 import type { Parsed } from '../model/units';
 import { fmt, fmtA, fmtL, parseQ } from '../model/units';
 import type { GaussCurrent, LcrParsed, SelectedDcr } from './measure';
 import { dcrTol, gaussCurrent, hasReadings, parseLcr, selectedDcr, testLabel } from './measure';
 
-export type Category = 'normal' | 'open' | 'contact' | 'bypass' | 'partial' | 'combo';
+export type Category = 'normal' | 'open' | 'contact' | 'bypass' | 'partial' | 'leak' | 'combo';
 export const CAT_LABEL: Record<Category, string> = {
   normal: '정상',
   open: '직렬 분기 단선 · 리드선 단선',
   contact: '납땜·접촉부 저항 증가',
   bypass: '한 코일 전체 우회',
   partial: '분기 일부 저항 감소',
+  leak: '단자 간 누설·우회 저항',
   combo: '두 고장 조합',
 };
 
 export interface FaultSpec {
-  kind: 'open' | 'contact' | 'bypass' | 'partial';
-  target: string; // open: 요소 id, contact: 체인 id 또는 'U.cable', bypass: 코일 id, partial: 체인 id
-  param?: number; // contact: 추가 Ω, partial: 남은 저항 비율 k (0~1)
+  kind: 'open' | 'contact' | 'bypass' | 'partial' | 'leak';
+  target: string; // open: 요소 id, contact: 체인 id 또는 'U.cable', bypass: 코일 id, partial: 체인 id, leak: 단자쌍 'VW' 등
+  param?: number; // contact: 추가 Ω, partial: 남은 저항 비율 k (0~1), leak: 두 단자(케이블 끝) 사이 저항 Ω
 }
 
 export const specId = (s: FaultSpec) => `${s.kind}:${s.target}`;
 export function specFromId(id: string): FaultSpec | null {
-  const m = id.match(/^(open|contact|bypass|partial):(.+)$/);
+  const m = id.match(/^(open|contact|bypass|partial|leak):(.+)$/);
   return m ? { kind: m[1] as FaultSpec['kind'], target: m[2] } : null;
 }
 
@@ -49,6 +50,19 @@ export function specsToFaults(c: Circuit, specs: FaultSpec[]): Faults {
   }
   for (const s of specs) if (s.kind === 'open' && c.byId.has(s.target)) f[s.target] = { kind: 'open' };
   return f;
+}
+
+/** 누설 후보 → 두 단자 케이블 끝(분기점) 사이 저항 브리지 */
+export function specsToBridges(specs: FaultSpec[]): Bridge[] {
+  return specs
+    .filter((s) => s.kind === 'leak' && /^[UVW]{2}$/.test(s.target))
+    .map((s) => ({ id: `leak-${s.target}`, nodeA: `${s.target[0]}*`, nodeB: `${s.target[1]}*`, ohm: s.param ?? 1e3 }));
+}
+
+export function specsToNet(c: Circuit, specs: FaultSpec[]) {
+  const faults = specsToFaults(c, specs);
+  const bridges = specsToBridges(specs);
+  return { faults, bridges, net: buildNet(c, faults, bridges) };
 }
 
 export interface PairEval {
@@ -127,7 +141,7 @@ export function evalPairs(pred: PairValues, meas: Record<PairKey, SelectedDcr>, 
 }
 
 function objective(ctx: Ctx, specs: FaultSpec[]): number {
-  const pe = evalPairs(pairDcr(buildNet(ctx.c, specsToFaults(ctx.c, specs))), ctx.meas, ctx.p);
+  const pe = evalPairs(pairDcr(specsToNet(ctx.c, specs).net), ctx.meas, ctx.p);
   let s = 0;
   for (const e of pe) {
     if (e.status === 'missing' || e.status === 'invalid') continue;
@@ -140,18 +154,19 @@ function objective(ctx: Ctx, specs: FaultSpec[]): number {
 
 const LOG_GRID = [0, ...Array.from({ length: 31 }, (_, i) => 10 ** (-3 + (6 * i) / 30))];
 const LIN_GRID = Array.from({ length: 26 }, (_, i) => i / 25);
+const LEAK_GRID = Array.from({ length: 36 }, (_, i) => 10 ** (-2 + (7 * i) / 35)); // 0.01 Ω ~ 100 kΩ
 
 /** 연속 파라미터(접촉저항 증가량, 분기 저항 비율)를 측정값에 맞게 역산 */
 export function fitSpecs(ctx: Ctx, specs: FaultSpec[]): { specs: FaultSpec[]; fitted: boolean } {
   const cur = specs.map((s) => ({ ...s }));
-  const free = cur.map((s, i) => ({ s, i })).filter((x) => (x.s.kind === 'contact' || x.s.kind === 'partial') && x.s.param == null);
-  for (const x of free) x.s.param = x.s.kind === 'contact' ? 0 : 1;
+  const free = cur.map((s, i) => ({ s, i })).filter((x) => (x.s.kind === 'contact' || x.s.kind === 'partial' || x.s.kind === 'leak') && x.s.param == null);
+  for (const x of free) x.s.param = x.s.kind === 'contact' ? 0 : x.s.kind === 'leak' ? 1e5 : 1;
   const measured = PAIRS.filter((p) => ['value', 'zero', 'over'].includes(ctx.meas[p.key].parsed.kind)).length;
   if (!free.length || !measured) return { specs: cur, fitted: false };
   const rounds = free.length > 1 ? 4 : 1;
   for (let r = 0; r < rounds; r++)
     for (const x of free) {
-      const grid = x.s.kind === 'contact' ? LOG_GRID : LIN_GRID;
+      const grid = x.s.kind === 'contact' ? LOG_GRID : x.s.kind === 'leak' ? LEAK_GRID : LIN_GRID;
       const f = (v: number) => {
         x.s.param = v;
         return objective(ctx, cur);
@@ -228,6 +243,15 @@ export function describeSpec(ctx: Ctx, s: FaultSpec): { title: string; location:
       fitted: [`${chainTitle(ctx, s.target)} 직렬 추가 저항 ≈ ${fmt(add)} Ω (실측에서 역산한 가정값)`],
     };
   }
+  if (s.kind === 'leak') {
+    const [a, b] = [s.target[0], s.target[1]];
+    const r = s.param ?? Infinity;
+    return {
+      title: `${a}–${b} 단자 간 누설·우회 저항 (≈ ${fmt(r, 2)} Ω 역산)`,
+      location: [`${a}·${b} 외부 케이블·커넥터·단자대`, `${a}·${b} 그룹 분기 전 내부 배선(버스)`],
+      fitted: [`${a}–${b} 사이 병렬 저항 ≈ ${fmt(r, 2)} Ω (실측 DCR에서 역산한 가정값, 위치는 분기점 앞으로 가정)`],
+    };
+  }
   if (s.kind === 'bypass') {
     const n = ctx.coilName.get(s.target) ?? s.target;
     return { title: `${n} 코일 전체 우회 (양단 점퍼·완전 단락)`, location: [`${n} 권선 양단`], fitted: [] };
@@ -242,13 +266,14 @@ export function describeSpec(ctx: Ctx, s: FaultSpec): { title: string; location:
 }
 
 // ---------- 증거 평가 ----------
-function gaussEval(ctx: Ctx, faults: Faults) {
+function gaussEval(ctx: Ctx, faults: Faults, bridges: Bridge[] = []) {
   const support: string[] = [];
   const unexplained: string[] = [];
   const conditions: string[] = [];
   let sig = '';
   let contra = 0;
-  const net = buildNet(ctx.c, faults);
+  const net = buildNet(ctx.c, faults, bridges);
+  const ratioTol = (ctx.p.settings.gaussRatioPct ?? 20) / 100;
   const zeroG = ctx.p.settings.gaussZeroG;
   for (const { t, I } of ctx.gauss) {
     const lab = `${testLabel(t)} 시험`;
@@ -263,7 +288,7 @@ function gaussEval(ctx: Ctx, faults: Faults) {
     const both0: string[] = [];
     const m0p1: string[] = [];
     const m1p0: string[] = [];
-    const meas: { id: string; b: number; i: number }[] = [];
+    const meas: { id: string; b: number; i: number; lo: number; hi: number }[] = [];
     for (const coil of ctx.p.motor.coils) {
       const pr = parseQ(t.readings[coil.id]?.value, 'B');
       if (!['value', 'zero', 'over'].includes(pr.kind)) continue;
@@ -274,7 +299,10 @@ function gaussEval(ctx: Ctx, faults: Faults) {
       if (mz && pz) both0.push(nm(coil.id));
       else if (mz && !pz) m0p1.push(`${nm(coil.id)}(모델 ${fmtA(Math.abs(i))})`);
       else if (!mz && pz) m1p0.push(nm(coil.id));
-      if (!mz && pr.v != null && Number.isFinite(pr.v)) meas.push({ id: coil.id, b: Math.abs(pr.v), i: Math.abs(i) });
+      if (!mz && pr.v != null && Number.isFinite(pr.v)) {
+        const ends = [Math.abs(pr.lo ?? pr.v), Math.abs(pr.hi ?? pr.v)];
+        meas.push({ id: coil.id, b: Math.abs(pr.v), i: Math.abs(i), lo: Math.min(...ends), hi: Math.max(...ends) });
+      }
     }
     sig += '|';
     if (both0.length) support.push(`${lab}: 0 G 코일 ${both0.join(', ')} → 모델 전류도 0 (일치)`);
@@ -287,6 +315,35 @@ function gaussEval(ctx: Ctx, faults: Faults) {
       unexplained.push(`${lab}: 자계가 측정됐는데 모델 전류 0 — ${m1p0.join(', ')}`);
     }
     if (!both0.length && !m0p1.length && !m1p0.length && meas.length) support.push(`${lab}: 측정 코일 모두 전류 흐름 (0 G 없음) — 모델과 모순 없음`);
+    // 같은 시험 안 코일 감도(G/A) 일치 확인: 코일 구조가 같으면 B/I 가 비슷해야 함.
+    // 단자 전류 크기와 무관(비율)이므로 전류 미기재 시험에도 적용. 범위 입력은 하한~상한 구간으로 비교.
+    const rated = meas.filter((m) => m.i >= 0.01 * I.amps);
+    if (rated.length >= 3) {
+      const med = (a: number[]) => {
+        const x = [...a].sort((p, q) => p - q);
+        const n = x.length;
+        return n % 2 ? x[(n - 1) / 2] : (x[n / 2 - 1] + x[n / 2]) / 2;
+      };
+      const kLo = med(rated.map((m) => m.lo / m.i));
+      const kHi = med(rated.map((m) => m.hi / m.i));
+      const devs = rated.map((m) => {
+        const lo = m.lo / m.i;
+        const hi = m.hi / m.i;
+        const d = hi < kLo ? hi / kLo - 1 : lo > kHi ? lo / kHi - 1 : 0;
+        return { m, d, k: m.b / m.i };
+      });
+      const out = devs.filter((x) => Math.abs(x.d) > ratioTol);
+      const fmtK = (x: (typeof devs)[number]) => `${nm(x.m.id)} ${fmt(x.m.b, 0)} G ÷ 모델 ${fmtA(x.m.i)} = ${fmt(x.k, 0)} G/A (${x.d >= 0 ? '+' : ''}${(x.d * 100).toFixed(0)}%)`;
+      const ref = `기준(같은 시험 중앙값) ${fmt(kLo, 0)}${kHi - kLo > 1 ? `~${fmt(kHi, 0)}` : ''} G/A`;
+      if (out.length) {
+        contra += out.length;
+        const o = [...out].sort((p, q) => Math.abs(q.d) - Math.abs(p.d));
+        unexplained.push(`${lab}: 코일 감도(가우스 ÷ 모델 코일 전류)가 다른 코일과 ±${(ratioTol * 100).toFixed(0)}% 넘게 다름 — ${o.slice(0, 4).map(fmtK).join(', ')}${o.length > 4 ? ` 외 ${o.length - 4}개` : ''}; ${ref}. 모델 전류 분배가 실측과 맞지 않음 (프로브 위치·주변 코일 자계 영향 가능)`);
+      }
+      const near = devs.filter((x) => x.d !== 0 && Math.abs(x.d) <= ratioTol).sort((p, q) => Math.abs(q.d) - Math.abs(p.d));
+      const top = near.slice(0, 3).map(fmtK).join(', ') + (near.length > 3 ? ` 외 ${near.length - 3}개` : '');
+      support.push(`${lab}: 코일 감도 일치 ${devs.length - out.length}/${devs.length}개 (±${(ratioTol * 100).toFixed(0)}% 이내${near.length ? `; 편차 큰 순 ${top}` : ''}) — ${ref}`);
+    }
     // 상별 균일성 비교 (참고: 주변 코일 자계 합성 가능)
     for (const ph of PHASES) {
       const xs = meas.filter((m) => ctx.p.motor.coils.find((c) => c.id === m.id)?.phase === ph && m.i > 0);
@@ -307,7 +364,8 @@ function gaussEval(ctx: Ctx, faults: Faults) {
   return { support, unexplained, conditions, sig, contra };
 }
 
-function lcrEval(ctx: Ctx, faults: Faults, kinds: Set<FaultSpec['kind']>) {
+function lcrEval(ctx: Ctx, faults: Faults, bridges: Bridge[], specs: FaultSpec[]) {
+  const kinds = new Set(specs.map((s) => s.kind));
   const support: string[] = [];
   const unexplained: string[] = [];
   const conditions: string[] = [];
@@ -321,7 +379,35 @@ function lcrEval(ctx: Ctx, faults: Faults, kinds: Set<FaultSpec['kind']>) {
     const lr = (ret.l.v as number) / (good.l.v as number);
     const rr = ret.r.kind === 'value' && good.r.kind === 'value' ? (ret.r.v as number) / (good.r.v as number) : null;
     const meas = `Ls ${fmtL(good.l.v)} → ${fmtL(ret.l.v)} (${((lr - 1) * 100).toFixed(1)}%)${rr != null ? `, Rs ${fmt(good.r.v, 2)} → ${fmt(ret.r.v, 2)} Ω (${rr >= 1 ? '+' : ''}${((rr - 1) * 100).toFixed(0)}%)` : ''}`;
-    const ac = acPair(ctx.c, faults, [], pr.key, ret.f as number);
+    const leak = specs.find((s) => s.kind === 'leak' && s.target === pr.key);
+    if (leak && good.r.kind === 'value' && ret.r.kind === 'value') {
+      // 정상품 실측 직렬 임피던스 Zg 에 누설 저항 R 병렬 → 회수품 예측. 역으로 실측에서 병렬 요소 역산.
+      const w = 2 * Math.PI * (ret.f as number);
+      const zg = { re: good.r.v as number, im: w * (good.l.v as number) };
+      const zr = { re: ret.r.v as number, im: w * (ret.l.v as number) };
+      const inv = (z: { re: number; im: number }) => {
+        const d = z.re * z.re + z.im * z.im;
+        return { re: z.re / d, im: -z.im / d };
+      };
+      const R = leak.param ?? Infinity;
+      const yp = inv(zg);
+      const zp = inv({ re: yp.re + 1 / R, im: yp.im });
+      const pl = zp.im / w;
+      const prs = zp.re;
+      const ya = inv(zr);
+      const zx = inv({ re: ya.re - yp.re, im: ya.im - yp.im });
+      const okL = Math.abs(pl / (ret.l.v as number) - 1) <= 0.1;
+      const okR = Math.abs(prs / (ret.r.v as number) - 1) <= 0.1;
+      const txt = `${lab}: 정상품 실측 임피던스 ∥ 누설 ${fmt(R, 2)} Ω → 예측 Rs ${fmt(prs, 2)} Ω, Ls ${fmtL(pl)} / 회수품 실측 Rs ${fmt(ret.r.v, 2)} Ω, Ls ${fmtL(ret.l.v)}`;
+      const back = `실측에서 역산한 병렬 요소 ≈ ${fmt(zx.re, 2)} ${zx.im >= 0 ? '+' : '−'} j${fmt(Math.abs(zx.im), 2)} Ω${Math.abs(zx.im) < 0.1 * Math.abs(zx.re) ? ' (거의 순저항 → 누설·우회 저항 가설과 성질 일치)' : ' (리액턴스 성분 큼 → 순저항 누설만으로 설명 어려움)'}`;
+      if (okL && okR) support.push(`${txt} (±10% 내 일치). ${back}`);
+      else
+        unexplained.push(
+          `${txt} (±10% 밖). ${back}; DC 역산 ${fmt(R, 2)} Ω와 ${fmt(zx.re, 2)} Ω 차이 ${(((R - zx.re) / zx.re) * 100).toFixed(0)}% — 누설이 비선형·주파수 의존이거나, 위치·성질이 가정과 다를 수 있음`,
+        );
+      continue;
+    }
+    const ac = acPair(ctx.c, faults, bridges, pr.key, ret.f as number);
     const acN = acPair(ctx.c, {}, [], pr.key, ret.f as number);
     if (ac.ls != null && acN.ls != null && Number.isFinite(ac.ls) && acN.ls > 0) {
       const pl = ac.ls / acN.ls;
@@ -375,8 +461,8 @@ function asymmetry(pe: PairEval[]) {
 
 function evaluate(ctx: Ctx, id: string, cat: Category, specsIn: FaultSpec[], doFit = true): CandidateResult {
   const { specs } = doFit ? fitSpecs(ctx, specsIn) : { specs: specsIn };
-  const faults = specsToFaults(ctx.c, specs);
-  const pred = pairDcr(buildNet(ctx.c, faults));
+  const { faults, bridges, net } = specsToNet(ctx.c, specs);
+  const pred = pairDcr(net);
   const pairs = evalPairs(pred, ctx.meas, ctx.p);
   const descs = specs.map((s) => describeSpec(ctx, s));
   const title = cat === 'normal' ? '정상 (고장 없음)' : descs.map((d) => d.title).join(' + ');
@@ -409,11 +495,11 @@ function evaluate(ctx: Ctx, id: string, cat: Category, specsIn: FaultSpec[], doF
   const asy = asymmetry(pairs);
   support.push(...asy.support);
   unexplained.push(...asy.unexplained);
-  const g = gaussEval(ctx, faults);
+  const g = gaussEval(ctx, faults, bridges);
   support.push(...g.support);
   unexplained.push(...g.unexplained);
   conditions.push(...g.conditions);
-  const l = lcrEval(ctx, faults, new Set(specs.map((s) => s.kind)));
+  const l = lcrEval(ctx, faults, bridges, specs);
   support.push(...l.support);
   unexplained.push(...l.unexplained);
   conditions.push(...l.conditions);
@@ -464,6 +550,12 @@ function nextMeasurements(ctx: Ctx, r: CandidateResult) {
   const goodVW = ctx.p.gauss.filter((t) => t.sample === 'good' && hasReadings(t));
   if (ctx.gauss.length && !goodVW.length) n.push('정상품 동일 조건(인가 단자·실제 전류·자석 조건) 코일별 가우스 기준값 측정');
   if (!ctx.gauss.length) n.push('U(+)–V(−), V(+)–W(−), U(+)–W(−) 시험별 코일 가우스 측정 (0 G 코일로 단선 분기 확인)');
+  for (const s of r.specs.filter((x) => x.kind === 'leak')) {
+    const [a, b] = [s.target[0], s.target[1]];
+    n.push(`${a}–${b} 누설 위치 분리: 커넥터·외부 케이블을 모터에서 분리하고 ① 케이블만 ${a}–${b} 저항(정상은 개방) ② 모터 측 ${a}–${b} DCR을 각각 측정 → 누설이 케이블 쪽인지 모터 내부인지 구분`);
+    n.push(`${a}·${b} 단자대·그룹 분기 배선(버스) 육안 점검: 피복 손상, 탄화(카본 트랙), 납땜 찌꺼기·이물, 습기 흔적`);
+    n.push(`${a}–${b} 절연저항계(메가)는 권선이 연결돼 있으면 의미 없음 → 반드시 ${a}·${b}를 분리한 뒤 측정`);
+  }
   if (r.unexplained.some((x) => x.includes('LCR'))) n.push('턴간 단락 확인: 그룹·코일 분리 후 코일별 LCR(1 kHz), 100 Hz~10 kHz에서 Ls·Rs 변화 측정');
   r.next = n;
 }
@@ -485,6 +577,7 @@ export function analyze(p: Project, c: Circuit): AnalysisResult {
   for (const ch of c.chains) raw.push(evaluate(ctx, `contact:${ch.id}`, 'contact', [{ kind: 'contact', target: ch.id }]));
   for (const coil of p.motor.coils) if (c.byId.has(`${coil.id}.w`)) raw.push(evaluate(ctx, `bypass:${coil.id}`, 'bypass', [{ kind: 'bypass', target: coil.id }], false));
   for (const ch of c.chains) raw.push(evaluate(ctx, `partial:${ch.id}`, 'partial', [{ kind: 'partial', target: ch.id }]));
+  for (const pr of PAIRS) raw.push(evaluate(ctx, `leak:${pr.key}`, 'leak', [{ kind: 'leak', target: pr.key }]));
 
   // 외부 단자 측정(DCR + 가우스 0/비0 패턴)이 같은 후보끼리 묶기
   const groups = new Map<string, CandidateResult[]>();

@@ -96,6 +96,7 @@ export interface Settings {
   qTolPct: number; // Q 검산 허용 (%)
   currentMatchPct: number; // 가우스 시험 전류 동일 조건 판정 (%)
   gaussLinear: boolean; // 선형 근사 가우스 추정 사용
+  gaussRatioPct: number; // 같은 시험 안 코일별 G/A 비(감도) 일치 허용 (%)
 }
 
 export type ElementState =

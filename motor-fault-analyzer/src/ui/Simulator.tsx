@@ -232,7 +232,7 @@ export function Simulator({ p, upd, circuit: c, sel, setSel }: { p: Project; upd
                 ))}
                 {bridges.map((b) => (
                   <li key={b.id}>
-                    우회 경로 {nodeLabel(c, b.nodeA)} ⇄ {nodeLabel(c, b.nodeB)} {b.ohm} Ω{' '}
+                    우회 경로 {nodeLabel(c, b.nodeA)} ⇄ {nodeLabel(c, b.nodeB)} {fmt(b.ohm, 2)} Ω{' '}
                     <button className="btn sm" onClick={() => upd((d) => void (d.sim.bridges = d.sim.bridges.filter((x) => x.id !== b.id)))}>
                       삭제
                     </button>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { AnalysisResult, CandidateResult, Category } from '../analysis/candidates';
-import { CAT_LABEL, analyze, specsToFaults } from '../analysis/candidates';
+import { CAT_LABEL, analyze, specsToBridges, specsToFaults } from '../analysis/candidates';
 import { selectedDcr } from '../analysis/measure';
 import type { Circuit } from '../model/topology';
 import type { Project } from '../model/types';
@@ -30,7 +30,7 @@ export function Analysis({ p, upd, circuit, res, goSim }: { p: Project; upd: Upd
   const toSim = (r: CandidateResult) => {
     upd((d) => {
       d.sim.faults = specsToFaults(circuit, r.specs) as Project['sim']['faults'];
-      d.sim.bridges = [];
+      d.sim.bridges = specsToBridges(r.specs);
     });
     goSim();
   };
@@ -120,7 +120,7 @@ export function Analysis({ p, upd, circuit, res, goSim }: { p: Project; upd: Upd
             종류{' '}
             <select aria-label="후보 종류" value={cat} onChange={(e) => setCat(e.target.value as Category | 'all')}>
               <option value="all">전체</option>
-              {(['normal', 'open', 'contact', 'bypass', 'partial'] as Category[]).map((c) => (
+              {(['normal', 'open', 'contact', 'bypass', 'partial', 'leak'] as Category[]).map((c) => (
                 <option key={c} value={c}>
                   {CAT_LABEL[c]}
                 </option>

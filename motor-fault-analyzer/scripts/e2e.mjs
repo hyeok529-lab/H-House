@@ -88,9 +88,18 @@ try {
   ok(first.includes('U1 리드선(단자측)') && first.includes('U2 리드선(중성점측)'), '위치 범위에 U1/U2 리드선·납땜부 나열');
   const all = await txt('main');
   ok(!/확률\s*[:=]?\s*\d|\d+(\.\d+)?\s*%\s*(확률|가능)/.test(all), '근거 없는 확률 수치 표기 없음');
-  ok(all.includes('9.8') && all.includes('역산한 가정값'), '조합: V–W 경로 9.82 Ω 역산 가정값 표시');
+  ok(/V–W 사이 병렬 저항 ≈ 26\.5\d Ω/.test(all) && all.includes('역산한 가정값'), '조합(G1 U 단선 + V–W 누설): 누설 26.5 Ω 역산 가정값 표시');
+  ok(all.includes('코일 감도 일치 8/8개') && all.includes('V1 55 G'), 'U(+)–W(−) 재측정 V1 55 G 반영, 코일 감도 비교 표시');
+  ok(/역산한 병렬 요소 ≈ 22\.19/.test(all), 'LCR에서 역산한 V–W 병렬 요소 22.19 Ω 표시');
   ok(all.includes('모델이 대칭이라 실측 비대칭을 설명하지 못함'), '4.75/4.75 모델이 4.80/4.70 비대칭 설명 못함 표시');
   await page.screenshot({ path: path.join(SHOTS, '3-analysis.png'), fullPage: true });
+  // 조합 후보 → 시뮬레이터 적용 (누설 브리지 포함)
+  await page.locator('section:has(h3:has-text("두 고장 조합 비교")) button:has-text("이 후보를 시뮬레이터에 적용")').click();
+  {
+    const d = await Promise.all(['UV', 'UW', 'VW'].map((k) => txt(`[data-testid=dcr-mod-${k}]`)));
+    ok(d.join('/') === '4.750 Ω/4.750 Ω/3.400 Ω', `조합 시뮬레이터 적용 → 4.75/4.75/3.40 (${d.join('/')})`);
+    ok((await txt('[data-testid=active-faults]')).includes('우회 경로'), '누설 저항이 시뮬레이터 우회 경로로 들어감');
+  }
 
   // ---- 4단계: 시뮬레이터 (완료 조건) ----
   await page.click('[data-testid=step-4]');

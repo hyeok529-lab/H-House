@@ -3,7 +3,7 @@ import { buildCircuit, validateMotor } from '../model/topology';
 import { parseQ, parseText } from '../model/units';
 import { parseProject, serialize } from '../project/io';
 import { c400aProject, makeMotor } from '../project/sample';
-import { analyze } from './candidates';
+import { analyze, specsToBridges } from './candidates';
 import { parseLcr } from './measure';
 
 describe('단위·값 구분', () => {
@@ -85,7 +85,9 @@ describe('C400A 고장 후보 분석', () => {
   });
 
   it('조합(G1 U 단선 + G1 V 분기 저항 감소): V–W 경로 9.82 Ω 역산, 4.75 모델은 4.80/4.70 비대칭 설명 못함', () => {
-    const cb = res.combo!;
+    const q = c400aProject();
+    q.combo = ['open:G1U.J1', 'partial:G1V'];
+    const cb = analyze(q, c).combo!;
     expect(cb).toBeTruthy();
     expect(cb.pairs[0].pred).toBeCloseTo(4.75, 2);
     expect(cb.pairs[1].pred).toBeCloseTo(4.75, 2);
@@ -98,6 +100,41 @@ describe('C400A 고장 후보 분석', () => {
   it('LCR Ls 급감은 단선 후보로 설명 불가 + 수치 예측 보류', () => {
     const g = res.candidates.find((x) => x.cat === 'open' && x.title.includes('G1 U'))!;
     expect(g.unexplained.join(' ')).toContain('수치 예측 보류');
+  });
+
+  it('U(+)–W(−) 1 A 재측정 V1 55 G·W1 60 G: G1 V 분기 저항 감소 조합은 V1 코일 감도 불일치', () => {
+    const q = c400aProject();
+    q.combo = ['open:G1U.J1', 'partial:G1V'];
+    const cb = analyze(q, c).combo!;
+    const u = cb.unexplained.join(' ');
+    expect(u).toMatch(/U\(\+\)–W\(−\) 시험: 코일 감도.*V1 55 G ÷ 모델 0\.173 A/);
+    expect(u).toMatch(/V\(\+\)–W\(−\) 시험: 코일 감도/);
+  });
+
+  it('G1 U 단선 단독: U–W 시험 코일 감도 8/8 일치 (V1·W1 모델 0.125 A)', () => {
+    const g = res.candidates.find((x) => x.cat === 'open' && x.title.includes('G1 U'))!;
+    expect(g.support.join(' ')).toContain('U(+)–W(−) 시험: 코일 감도 일치 8/8개');
+  });
+
+  it('조합(G1 U 단선 + V–W 누설): 26.52 Ω 역산, 가우스 감도 모두 일치, LCR 역산 병렬 요소 22.19 Ω(순저항)', () => {
+    const cb = res.combo!;
+    expect(cb.cat).toBe('combo');
+    expect(cb.specs.map((x) => x.kind)).toEqual(['open', 'leak']);
+    expect(cb.specs[1].param!).toBeCloseTo(26.52, 1);
+    expect(cb.pairs.map((e) => e.pred.toFixed(2))).toEqual(['4.75', '4.75', '3.40']);
+    const u = cb.unexplained.join(' ');
+    expect(u).not.toContain('코일 감도');
+    expect(cb.support.join(' ')).toContain('U(+)–W(−) 시험: 코일 감도 일치 8/8개');
+    expect(cb.support.join(' ')).toContain('V(+)–W(−) 시험: 코일 감도 일치 16/16개');
+    expect(u).toMatch(/역산한 병렬 요소 ≈ 22\.19 − j0\.01 Ω \(거의 순저항/);
+    expect(u).toContain('모델이 대칭이라 실측 비대칭을 설명하지 못함'); // 4.80/4.70 비대칭은 여전히 미해결
+    expect(cb.next.join(' ')).toContain('커넥터·외부 케이블을 모터에서 분리');
+    expect(specsToBridges(cb.specs)).toEqual([{ id: 'leak-VW', nodeA: 'V*', nodeB: 'W*', ohm: cb.specs[1].param }]);
+  });
+
+  it('단독 누설 후보는 U1·U2 0 G를 설명 못함', () => {
+    const l = res.candidates.find((x) => x.cat === 'leak' && x.title.startsWith('V–W'))!;
+    expect(l.unexplained.join(' ')).toMatch(/실측 0 G인데 모델은 전류가 흐름 — U1/);
   });
 
   it('확률(%) 표기 없음', () => {

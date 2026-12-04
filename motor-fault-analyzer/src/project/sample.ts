@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
   qTolPct: 3,
   currentMatchPct: 5,
   gaussLinear: false,
+  gaussRatioPct: 20,
 };
 
 export function makeMotor(name: string, coilsPerPhase: number, seriesPerGroup: number, groups: number, nominalCoilDcr: number): MotorConfig {
@@ -95,6 +96,9 @@ export function c400aProject(): Project {
   ];
   const u: Record<string, GaussReading> = {};
   for (let i = 1; i <= 8; i++) u[`U${i}`] = i <= 2 ? { pole: '', value: q('0', 'G') } : { pole: 'N', value: q('140~160', 'G') };
+  // 같은 U(+)-W(-) 1 A 조건 재측정 (극성 미기록)
+  u.V1 = { pole: '', value: q('55', 'G') };
+  u.W1 = { pole: '', value: q('60', 'G') };
   const vw: Record<string, GaussReading> = {};
   for (let i = 1; i <= 8; i++) {
     vw[`V${i}`] = { pole: 'N', value: q('100', 'G') };
@@ -105,7 +109,7 @@ export function c400aProject(): Project {
     id: 'g-ret-u',
     measuredCurrent: q('1', 'A'),
     readings: u,
-    note: 'U상 여자: U(+)-W(-), 단자 전류 1 A. U3~U8은 원자료 약 N 140~160 G (범위 입력)',
+    note: 'U상 여자: U(+)-W(-), 단자 전류 1 A. U3~U8은 원자료 약 N 140~160 G (범위 입력). V1 55 G · W1 60 G는 같은 조건 재측정값(극성 미기록)',
   };
   const t2: GaussTest = { ...emptyGaussTest('returned', 'V', 'W'), id: 'g-ret-vw', measuredCurrent: q('1', 'A'), readings: vw, note: '' };
   const t3: GaussTest = {
@@ -122,7 +126,7 @@ export function c400aProject(): Project {
     lcr,
     gauss: [t1, t2, t3],
     sim: { faults: {}, bridges: [], inject: { plus: 'V', minus: 'W', current: 1 } },
-    combo: ['open:G1U.J1', 'partial:G1V'],
+    combo: ['open:G1U.J1', 'leak:VW'],
     memo: 'C400A 샘플. 정상 모델 코일 DCR 3.90 Ω은 가정값이며 개별 코일 실측값이 아님.',
   };
 }

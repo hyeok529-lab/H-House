@@ -5,7 +5,7 @@ import { bridgeElId, jumperId } from '../circuit/network';
 import type { Circuit, CircuitElement } from '../model/topology';
 import type { Bridge, MotorConfig, Phase } from '../model/types';
 import { PHASES } from '../model/types';
-import { fmtA } from '../model/units';
+import { fmt, fmtA } from '../model/units';
 
 const CH_W = 96;
 const GAP = 30;
@@ -221,7 +221,7 @@ export function Schematic({ circuit: c, motor: m, faults = {}, bridges = [], sel
             <g key={b.id} className="bridge">
               <path d={`M${a.x} ${a.y} Q${cx} ${cy} ${z.x} ${z.y}`} />
               <text x={cx - 4} y={cy}>
-                {b.ohm}Ω{cur != null ? ` ${fmtA(cur)}` : ''}
+                {fmt(b.ohm, 2)}Ω{cur != null ? ` ${fmtA(cur)}` : ''}
               </text>
             </g>
           );

@@ -414,6 +414,25 @@ function GaussSection({ p, upd, sel, setSel }: { p: Project; upd: Upd; sel: stri
         인가 전류 및 <Term t="가우스" />
       </h2>
       <Hint>시험마다 인가 단자(+/−), 나머지 단자 개방 여부, 전원 설정값과 실제 측정 단자 전류를 따로 기록합니다. 정상품과 회수품은 인가 단자·실제 전류·자석 조건이 같은 시험끼리만 비교합니다.</Hint>
+      <div className="form-grid tight">
+        <label>
+          0 G 판정 기준 (이하)
+          <span className="qin">
+            <input aria-label="0 G 판정 기준" type="number" step="any" min={0} className="num" style={{ width: 70 }} value={p.settings.gaussZeroG} onChange={(e) => upd((d) => void (d.settings.gaussZeroG = Math.max(0, Number(e.target.value) || 0)))} />
+            <span className="unit">G</span>
+          </span>
+        </label>
+        <label>
+          코일 감도(G/A) 일치 허용
+          <span className="qin">
+            <input aria-label="코일 감도 일치 허용" type="number" step="any" min={1} className="num" style={{ width: 70 }} value={p.settings.gaussRatioPct} onChange={(e) => upd((d) => void (d.settings.gaussRatioPct = Math.max(1, Number(e.target.value) || 20)))} />
+            <span className="unit">%</span>
+          </span>
+        </label>
+        <p className="hint full">
+          같은 시험 안에서 코일마다 <b>가우스 ÷ 모델 코일 전류</b>를 계산해 비교합니다. 코일 구조가 같으면 이 값이 비슷해야 하므로, 크게 다른 코일은 그 후보의 전류 분배가 실측과 맞지 않는다는 뜻입니다. 주변 코일 자계·프로브 위치 오차가 있으므로 너무 좁게 잡지 마십시오.
+        </p>
+      </div>
       <div className="row tabs" role="tablist" aria-label="가우스 시험">
         {p.gauss.map((x) => (
           <button key={x.id} role="tab" aria-selected={x.id === t?.id} className={`tab ${x.id === t?.id ? 'on' : ''}`} onClick={() => setCur(x.id)}>
